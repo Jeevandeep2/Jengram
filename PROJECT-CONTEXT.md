@@ -1,0 +1,74 @@
+# Jengram project context
+
+## Objective
+
+Build a production-oriented, original social networking application called Jengram. This document is the handoff record for future agents; update it after each substantial change and verification pass.
+
+## Workspace and current status
+
+- Workspace: `C:\Users\jeeva\OneDrive\myProjects\JenGram`.
+- Started as an almost empty directory containing only `.dist`; it was not a Git repository.
+- V1 application source is being built in `apps/api` and `apps/web`.
+- `reverse-engineer-anything` skill version 63 is installed and 274 REA tools are exposed in the active MCP session.
+- V1 browser testing is complete (see `DEMO-REPORT.md`). A focused REA JavaScript analysis and five feature traces now have retained Evidence. Coverage is partial; details and IDs are in `DEMO-REPORT.md`. V2 analysis and the V1/V2 comparison remain pending because the OneDrive-backed V2 directory changed during analysis and stable staging did not complete.
+- User supplied a Jengram logo image. The original app mark currently uses a hand-authored SVG adaptation at `apps/web/public/jengram-mark.svg`; the source image was not present as a local workspace file.
+
+## Technology decisions
+
+- Monorepo using npm workspaces.
+- API: Node.js 24+, Fastify 5, PostgreSQL 17, parameterized SQL via `pg`, WebSockets through `@fastify/websocket`.
+- Web: React 19, Vite 7, React Router, Lucide icons, custom CSS.
+- Passwords: built-in Node `scrypt`; sessions are opaque random tokens whose SHA-256 digests are stored in PostgreSQL. The browser receives an HttpOnly SameSite cookie, Secure in production.
+- Media: local persistent file storage is the no-account development default; S3-compatible cloud storage is supported by `STORAGE_DRIVER=s3`. Public social assets and private message attachments use separate buckets in S3 mode. Private media endpoints check conversation membership.
+- Local run uses Vite proxying `/api`, `/media`, and `/health` to Fastify. Docker serves frontend + API through one Nginx origin to keep cookies and WebSockets straightforward.
+- No external cloud credentials or public domain were supplied; local development and functional checks should still work.
+
+## Project structure
+
+- `apps/api/src/server.js`: REST routes, auth/session middleware, SQL-backed features, WebSocket message persistence and broadcast.
+- `apps/api/src/auth.js`: scrypt, opaque session tokens, cookie handling, authentication and Origin checks.
+- `apps/api/src/storage.js`: upload validation, local file backend and S3-compatible public/private backends.
+- `apps/api/src/env.js`: root `.env` loader for workspace scripts.
+- `apps/api/sql/schema.sql`: PostgreSQL schema.
+- `apps/web/src/App.jsx`: authentication and all app views (feed, stories, explore, profiles, notifications, conversations, creation/edit modals).
+- `apps/web/src/api.js`: cookie-authenticated API access and media upload helper.
+- `apps/web/src/styles.css`: responsive visual system.
+- `apps/web/public/jengram-mark.svg`: original vector mark adapted from the supplied logo.
+- `docker-compose.yml`: persistent Postgres + API + frontend stack.
+- `README.md`: setup, deploy, storage, and security instructions.
+- `DEMO-REPORT.md`: observed build, deployment, functional-test, and REA status.
+
+## Implemented and verified in V1
+
+- Registration/login/logout; user profile display and edit, avatar uploads.
+- Search profiles; follow/unfollow; home feed from followed users and self.
+- Photo/video post publishing, ownership-only post deletion, likes, comments.
+- 24-hour image stories.
+- Explore feed, notifications for follows/likes/comments/messages.
+- One-to-one conversations, persisted history, real-time WebSocket messages, image attachments.
+- Message access checks at both history and private-media endpoints.
+- SQL parameterization, password hashing, cookie-backed sessions, rate limits, Origin check, file owner/type/size validation.
+
+## Current task sequence
+
+1. V1 code is in `apps/`; an isolated source snapshot is retained in `versions/v1/`.
+2. V1 two-account testing passed; exact coverage is in `DEMO-REPORT.md`.
+3. V1 REA analysis and traces are complete at the partial coverage described in `DEMO-REPORT.md`; reuse Evidence IDs there.
+4. V2 source is in `versions/v2/`; advanced messaging features are implemented and the extended browser suite passes. The OneDrive files have produced transient `artifact_changed` results; create a stable source-only snapshot locally before attempting V2 analysis.
+5. Analyze V2 with the same source path selection/profile as V1, then run `compare_application_versions` with the retained parent IDs. Report comparison results only after REA returns Evidence.
+6. Update this file and `DEMO-REPORT.md` after each verification pass.
+
+## Known gaps / decisions to revisit
+
+- `versions/v2/` contains additive SQL and API/UI code for group conversations, message reactions, typing events, online presence events, and sender-only edit/soft-delete routes. V2 API syntax and the production web bundle pass. The extended browser run passes against V2 in three independent contexts, including a fourth non-member account denied group history and message editing. Run it with `E2E_V2=1` while V2 API/Web are running on ports 4100/5174. Browser contexts emulate separate sessions; no second physical device or external network deployment was available.
+- To reproduce V2 locally from PowerShell, start the V2 API with `PORT=4100`, `DATABASE_URL=postgres://jengram:jengram_local_only@localhost:5433/jengram`, and `WEB_ORIGIN=http://127.0.0.1:5174`, running `node versions\v2\apps\api\src\server.js` from the workspace root. In another terminal run Vite from `versions\v2\apps\web` on port 5174. Then from the workspace root set `$env:E2E_ORIGIN='http://127.0.0.1:5174'` and `$env:E2E_V2='1'`, and run `npm run test:e2e`.
+- Online presence, typing, and realtime delivery currently use one Fastify process. Add a shared pub/sub layer before running multiple replicas.
+- The `apps/api` start script loads schema SQL on every startup. For production, replace startup DDL with a versioned migration runner.
+- Deployment provider/domain, production PostgreSQL URL, S3 bucket names, and server-side storage credentials need to be supplied by the operator. Do not commit secrets.
+- Add an external security review, backups, image/video transcoding, moderation/reporting, account deletion/data export, privacy controls, and automated abuse controls before broad public launch.
+
+## History
+
+- 2026-12-05: Created npm workspace and initial V1 API, schema, React/Vite UI, logo adaptation, Docker deployment files, and setup docs. npm packages installed. Vite production build passed (initial build). Docker was installed but its service started stopped; launching Desktop led Docker Engine to respond. PostgreSQL image pull started and was still in progress at last check. A first attempt to use the old `minio/minio` Docker Hub images failed because those images are no longer published there; removed MinIO from the local stack and chose local persistent storage for development plus S3-compatible cloud storage for deployment.
+- 2026-12-05: Started Docker Desktop, PostgreSQL 17 became healthy. Implemented/fixed cross-origin stateful API handling and tested browser interactions across independent Chrome contexts. The V1 end-to-end run passed all nine checks including account isolation and denied private-message history/media for a non-member. Raised API rate limit default to 240/min to support normal test runs. Created source-only `versions/v1` and `versions/v2` snapshots. REA analysis attempt timed out at 450 seconds with no Evidence IDs; prepared the REA client timeout configuration for 900 seconds, which needs a Codex reconnect.
+- 2026-12-05: Fixed the removed MinIO service in `db:up`, replaced the destructive reset script with a safe `db:recreate`, and moved the local Compose PostgreSQL host port to 5433 after port 5432 could not be rebound. Compose config and image builds pass; Compose services run, PostgreSQL is healthy, and `/health` returns 200. The nine-check browser test also passed against the Compose app at port 8080. V1 unit tests (4 API tests) and build pass. Implemented V2 group/reaction/typing/presence/edit/delete source and additive schema; the V2 API syntax and web bundle pass. The extended 18-check browser run against V2 passes, including group membership and non-member denial. REA client remains pending reconnect/recovery because the initial 450-second call returned no result or Evidence ID.

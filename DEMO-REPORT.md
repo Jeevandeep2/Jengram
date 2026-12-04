@@ -1,0 +1,48 @@
+# Jengram demo and verification report
+
+Date: 2026-12-05 (local time)
+
+## Application
+
+Jengram is an original React/Vite frontend and Fastify/PostgreSQL backend. V1 includes accounts, profile editing, following, photo/video posts, stories, feed/explore, likes, comments, notifications, private one-to-one chat, and private image attachments. Authentication uses scrypt password hashes and HttpOnly session cookies. Conversation history and media routes check membership. Local media is persistent for development; an S3-compatible adapter is available for deployment. The supplied brand artwork is represented by the custom SVG mark in `apps/web/public/jengram-mark.svg`.
+
+## V1 verification
+
+- `npm test`: passed, 4 API tests; the web workspace currently has no unit tests.
+- `npm run build`: passed.
+- Browser end-to-end run: passed all nine checks using separate Chrome contexts for two members and a third non-member: account registration/login; follow; photo post; feed visibility, like and comment; real-time text; private image upload/delivery; logout/login; and denial of private conversation history and image access to a non-member.
+- The same nine browser checks passed against the built Docker Compose app at `http://localhost:8080`. Both Docker images built, all three Compose services started, PostgreSQL reported healthy, and `/health` through Nginx returned HTTP 200.
+- Screenshot: `.dist/jengram-demo.png`.
+- PostgreSQL 17 was started locally in Docker and reported healthy. The V1 API and Vite development server were run locally.
+
+## V2 work and status
+
+An isolated V1 snapshot is retained in `versions/v1/`; `versions/v2/` contains an isolated working copy. V2 source adds group conversations, emoji reactions, typing events, connection presence events, and sender-only message editing and soft deletion, with additive SQL schema changes and a small web UI for those actions. The V2 API passes `node --check` and the V2 web bundle builds successfully.
+
+V2 browser verification passed in three independent Chrome contexts. In addition to the nine core checks, the extended run verified group creation, group history denial for a fourth non-member, online presence updates, typing notifications, real-time group delivery to two other members, denial of non-member edits, reactions, sender edit, and sender soft deletion. The runner is `tests/e2e.mjs`; start the V2 API/web on ports 4100/5174 and set `E2E_ORIGIN=http://127.0.0.1:5174` and `E2E_V2=1` to run the expanded flow. This validates separate sessions in one browser process on one machine; it is not a test from separate physical devices or an external network.
+
+## REA analysis and evidence
+
+REA returned a focused V1 JavaScript analysis on the stable source snapshot `.dist/rea-v1` (10 selected paths, 8 parsed JavaScript files, 0 parse failures). Parent Evidence: `ev_07f808000f8c1e8e19e39549dbdcd3c6e99c77e9ee92274cd14ba9dd83a7243a`; summary view: `ev_01db56c8dfe3e4ebc75153e9e46c472402c1793a83b406c146303ee12ce13a10`. Module page (first 12 of 77 modules): `ev_2b41933eab20580fb01baf892bb4023f172e6158c4aaaba8084abd93f55c78ba`. The observed page includes API server, auth, env, storage, Vite config, and React entry/app modules. Static endpoint facts include `/api/auth/register`, `/api/auth/login`, `/api/posts`, `/api/follows/:userId`, `/api/realtime`, `/api/conversations/:conversationId/messages`, and upload/media routes. It identifies the Fastify API, React/Vite client, auth/storage modules, backend endpoint candidates, and frontend API calls. Analysis coverage is **partial**: 4 inventoried files were outside the selected source set, with 4 application unknowns and 5,007 semantic unknowns. This static graph does not prove runtime reachability.
+
+Focused feature traces were run from V1 endpoint nodes. Each trace links to the V1 parent Evidence and reports partial coverage (98 connected nodes, 137 edges):
+
+| Feature / endpoint | Seed node | Trace Evidence |
+|---|---|---|
+| Registration/login `/api/auth/register` | `jag_node_763678b0685e67f80df3c38c91d495f3e1bca4f33bbd23dc5bcf54da4b719ce6` | `ev_ead7fdc67f61f3f4fbdec79e744704da3b62fdbc36b0a28c1ffc1d668ec09623` |
+| Post creation `/api/posts` | `jag_node_1d67f931fb13a8ae33d9f9397adcc54d3cfff9eb7f12afb3b7b8c4a1e341be77` | `ev_632768993e88a29a902ed9e626db1c4eb9faa5b0020d8e78c2ed83748e6f2ea8` |
+| Follow `/api/follows/:userId` | `jag_node_b89c76fb9eba0512dc1e416cbfa28e29101b0826ffe22902633b56b9f0519ef6` | `ev_08edcdfe790f9b7cac3e1be0093cf779d34eb7b46e2d76df922dab5b87e126d3` |
+| Real-time messaging `/api/realtime` | `jag_node_df4a4f409437387a1f05fd1a38d5001c51e8a35f694e3c0280bf04fd37adbfaa` | `ev_0c848b5c2e815ac85fcf2f6f0decf4a6ddd1653f90bb80151b9c59490ba209fb` |
+| Image upload `/api/uploads/presign` | `jag_node_5cd67363077a03987bc92ff5a3f61f9cee64cb348b37be5a0e096db5ce4e0354` | `ev_396e6793267f8b2a195552acf1e1e820f61a5f42335768e53b4ace59711846c2` |
+
+REA classified these endpoint nodes as inferred static candidates; observations confirm source text locations, while cross-component relationships remain inferred. Trace connectivity is not a feature-isolated call stack and does not prove execution. Browser tests provide the runtime evidence. Unknown and partial coverage must not be treated as proof of absence. The initial broad V1 analysis later yielded a partial retained record (`ev_aa8e6b4e0dc5584e91749c7008b03df6359b9d55a8d29a8b5f2f076d50d388c0`) and is superseded here by the focused run.
+
+**V2 REA analysis and comparison remain pending.** Direct analysis of OneDrive-backed `versions/v2` was rejected because `.gitignore` changed during the read (`artifact_changed`). Stable source staging did not complete within the file-operation window. No V2 comparison Evidence or added/modified/removed counts are claimed. The comparison must be run once V2 files are available as a stable local snapshot.
+
+## Deployment and remaining blockers
+
+The Docker Compose deployment definition and setup instructions are in the repository. No public deployment was performed. Public use requires an operator-supplied HTTPS domain/hosting, production PostgreSQL, and S3-compatible storage credentials/buckets (or another configured persistent storage service). No cloud credentials were provided. For multiple API replicas, V2 presence and realtime fan-out need shared pub/sub; current WebSocket state is process-local. Production launch also needs backups, moderation/abuse operations, media processing, and an external security review.
+
+## Continuity
+
+See `PROJECT-CONTEXT.md` for architecture, setup, file map, history, known gaps, and the next work sequence.
