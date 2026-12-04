@@ -26,6 +26,9 @@ services:
       WEB_ORIGIN: ${DOCKER_WEB_ORIGIN:-http://localhost:8080}
       DATABASE_URL: postgres://jengram:${POSTGRES_PASSWORD:-jengram_local_only}@postgres:5432/jengram
       LOCAL_MEDIA_DIR: /app/apps/api/storage/files
+      API_RATE_LIMIT_MAX: ${API_RATE_LIMIT_MAX:-240}
+      AUTH_REGISTER_RATE_LIMIT_MAX: ${AUTH_REGISTER_RATE_LIMIT_MAX:-8}
+      AUTH_LOGIN_RATE_LIMIT_MAX: ${AUTH_LOGIN_RATE_LIMIT_MAX:-10}
       STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
       TRUST_PROXY: "true"
     volumes:

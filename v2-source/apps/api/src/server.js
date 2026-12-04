@@ -54,7 +54,7 @@ app.get('/health', async (_request, reply) => {
   return reply.send({ status: 'ok', service: 'jengram-api' });
 });
 
-app.post('/api/auth/register', { config: { rateLimit: { max: 8, timeWindow: '1 hour' } }, preHandler: [requireSameOrigin] }, async (request, reply) => {
+app.post('/api/auth/register', { config: { rateLimit: { max: Number(process.env.AUTH_REGISTER_RATE_LIMIT_MAX || 8), timeWindow: '1 hour' } }, preHandler: [requireSameOrigin] }, async (request, reply) => {
   const { email, username, displayName, password } = request.body || {};
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
   const normalizedUsername = typeof username === 'string' ? username.trim().toLowerCase() : '';
@@ -73,7 +73,7 @@ app.post('/api/auth/register', { config: { rateLimit: { max: 8, timeWindow: '1 h
   }
 });
 
-app.post('/api/auth/login', { config: { rateLimit: { max: 10, timeWindow: '15 minutes' } }, preHandler: [requireSameOrigin] }, async (request, reply) => {
+app.post('/api/auth/login', { config: { rateLimit: { max: Number(process.env.AUTH_LOGIN_RATE_LIMIT_MAX || 10), timeWindow: '15 minutes' } }, preHandler: [requireSameOrigin] }, async (request, reply) => {
   const { email, password } = request.body || {};
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
   const { rows } = await pool.query('SELECT id,email,username,display_name AS "displayName",bio,avatar_key AS "avatarKey",password_hash AS "passwordHash" FROM users WHERE email=$1', [normalizedEmail]);

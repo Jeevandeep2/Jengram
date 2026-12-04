@@ -46,7 +46,7 @@ docker compose up --build -d  # Deployable one-origin stack
 ## Security and current scope
 
 - Passwords use per-user scrypt hashes. Sessions are random opaque tokens stored as SHA-256 digests and sent only in HttpOnly, SameSite cookies.
-- State-changing API requests validate browser Origin. Login and registration are rate limited. Database calls are parameterized.
+- State-changing API requests validate browser Origin. Login and registration default to 10 attempts per 15 minutes and 8 registrations per hour; `AUTH_LOGIN_RATE_LIMIT_MAX` and `AUTH_REGISTER_RATE_LIMIT_MAX` let operators tune those caps. Database calls are parameterized.
 - Conversation history and message attachments are available only to conversation members. Message files use private storage; local media reads check membership, and S3 reads use short-lived signed URLs.
 - Posts, avatars, and stories are public social content. Stories expire from feed queries after 24 hours.
 - The current application is a single API instance. WebSocket delivery is in-process; a multi-replica deployment needs a shared pub/sub adapter such as Redis before scaling API replicas.

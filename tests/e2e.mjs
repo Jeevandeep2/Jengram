@@ -50,7 +50,9 @@ try {
   await first.locator('.modal-card textarea[name="bio"]').fill(profileBio);
   await first.getByRole('button', { name: 'Save changes' }).click();
   await first.locator('.profile-bio').getByText(profileBio).waitFor({ timeout: 10000 });
-  await first.locator('.profile-top .avatar img').waitFor({ timeout: 5000 });
+  const avatarImage = first.locator('.profile-top .avatar img');
+  await avatarImage.waitFor({ timeout: 5000 });
+  await avatarImage.evaluate(image => image.decode());
   record('account A edits profile name, bio, and profile picture');
 
   await first.goto(origin);
@@ -66,19 +68,38 @@ try {
   }, alice.username);
   record('account A uploads and publishes a story visible in its story list');
 
+  await second.goto(`${origin}/profile/${alice.username}`);
+  const aliceFollowButton = second.locator('.profile-name-row').getByRole('button', { name: 'Follow', exact: true });
+  if (await aliceFollowButton.count()) await aliceFollowButton.click();
+  await second.locator('.profile-name-row').getByRole('button', { name: 'Following', exact: true }).waitFor({ timeout: 5000 });
+  await second.goto(origin);
+  await second.locator('.stories-strip .story-item').filter({ hasText: alice.username }).click();
+  const storyImage = second.locator('.story-viewer img').last();
+  await storyImage.waitFor({ timeout: 5000 });
+  await storyImage.evaluate(image => image.decode());
+  await second.locator('.modal-close').click();
+  record('account B follows account A and opens account A’s story');
+
   await first.locator('.search-box input').fill(noah.username);
   await first.locator('.search-result').getByText(noah.name).waitFor();
   await first.goto(`${origin}/profile/${noah.username}`);
   await first.locator('.profile-name-row').waitFor();
-  if (await first.getByRole('button', { name: 'Follow', exact: true }).count()) await first.getByRole('button', { name: 'Follow', exact: true }).click();
-  await first.getByRole('button', { name: 'Following', exact: true }).waitFor({ timeout: 5000 });
+  const noahFollowButton = first.locator('.profile-name-row').getByRole('button', { name: 'Follow', exact: true });
+  if (await noahFollowButton.count()) await noahFollowButton.click();
+  await first.locator('.profile-name-row').getByRole('button', { name: 'Following', exact: true }).waitFor({ timeout: 5000 });
   record('account A follows account B');
+  await first.locator('.profile-name-row').getByRole('button', { name: 'Following', exact: true }).click();
+  await first.locator('.profile-name-row').getByRole('button', { name: 'Follow', exact: true }).waitFor({ timeout: 5000 });
+  await first.locator('.profile-name-row').getByRole('button', { name: 'Follow', exact: true }).click();
+  await first.locator('.profile-name-row').getByRole('button', { name: 'Following', exact: true }).waitFor({ timeout: 5000 });
+  record('account A unfollows and follows account B again');
 
   await second.getByRole('button', { name: 'Create', exact: true }).click();
   await second.locator('.compose-form input[type="file"]').setInputFiles(png);
   await second.locator('.caption-label textarea').fill(`A little hello ${tag}`);
   await second.getByRole('button', { name: 'Share with your circle' }).click();
   await second.getByText(`A little hello ${tag}`).waitFor();
+  await second.locator('.post-card').filter({ hasText: `A little hello ${tag}` }).locator('.post-media img').evaluate(image => image.decode());
   record('account B uploads and publishes a photo post');
 
   await first.goto(origin);
@@ -117,6 +138,7 @@ try {
   await first.getByRole('button', { name: 'Send message' }).click();
   await second.locator('.chat-messages .message-bubble p').filter({ hasText: 'A photo for you' }).last().waitFor({ timeout: 10000 });
   await second.locator('.chat-messages .message-bubble img').last().waitFor();
+  await second.locator('.chat-messages .message-bubble img').last().evaluate(image => image.decode());
   record('private image upload and real-time image delivery between conversation members');
 
   const conversationId = new URL(first.url()).searchParams.get('conversation');
