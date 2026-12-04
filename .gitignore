@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.dist/
+.env
+.env.*
+!.env.example
+coverage/
+uploads/
+storage/
+apps/api/storage/files/
+.DS_Store
