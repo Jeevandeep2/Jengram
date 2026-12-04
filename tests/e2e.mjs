@@ -1,0 +1,177 @@
+import { chromium } from 'playwright';
+import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+
+const origin = process.env.E2E_ORIGIN || 'http://localhost:5173';
+const chromePath = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const browser = await chromium.launch({ headless: true, executablePath: chromePath, args: ['--no-sandbox'] });
+const a = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+const b = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+const c = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+const d = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+const first = await a.newPage();
+const second = await b.newPage();
+const third = await c.newPage();
+const fourth = await d.newPage();
+const tag = randomUUID().replaceAll('-', '').slice(0, 8);
+const alice = { name: 'Maya Demo', username: 'demo_maya', email: 'maya.demo@example.test', password: 'Jengram-demo-2026!' };
+const noah = { name: 'Noah Demo', username: 'demo_noah', email: 'noah.demo@example.test', password: 'Jengram-demo-2026!' };
+const png = { name: 'moment.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jV9sAAAAASUVORK5CYII=', 'base64') };
+const results = [];
+let succeeded = false;
+function record(label) { results.push(`PASS ${label}`); console.log(`PASS ${label}`); }
+async function loginOrRegister(page, person) {
+  await page.goto(origin);
+  await page.locator('input[name="email"]').fill(person.email);
+  await page.locator('input[name="password"]').fill(person.password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  try {
+    await page.getByRole('heading', { name: new RegExp(`Good to see you, ${person.name.split(' ')[0]}`) }).waitFor({ timeout: 2500 });
+    return;
+  } catch {}
+  await page.getByRole('button', { name: 'Create an account' }).click();
+  await page.locator('input[name="displayName"]').fill(person.name);
+  await page.locator('input[name="username"]').fill(person.username);
+  await page.locator('input[name="email"]').fill(person.email);
+  await page.locator('input[name="password"]').fill(person.password);
+  await page.getByRole('button', { name: 'Create your account' }).click();
+  await page.getByRole('heading', { name: new RegExp(`Good to see you, ${person.name.split(' ')[0]}`) }).waitFor({ timeout: 10000 });
+}
+try {
+  await loginOrRegister(first, alice); record('account A registration/login and authenticated feed');
+  await loginOrRegister(second, noah); record('account B registration/login in an independent browser context');
+
+  await first.locator('.search-box input').fill(noah.username);
+  await first.locator('.search-result').getByText(noah.name).waitFor();
+  await first.goto(`${origin}/profile/${noah.username}`);
+  await first.locator('.profile-name-row').waitFor();
+  if (await first.getByRole('button', { name: 'Follow', exact: true }).count()) await first.getByRole('button', { name: 'Follow', exact: true }).click();
+  await first.getByRole('button', { name: 'Following', exact: true }).waitFor({ timeout: 5000 });
+  record('account A follows account B');
+
+  await second.getByRole('button', { name: 'Create', exact: true }).click();
+  await second.locator('.compose-form input[type="file"]').setInputFiles(png);
+  await second.locator('.caption-label textarea').fill(`A little hello ${tag}`);
+  await second.getByRole('button', { name: 'Share with your circle' }).click();
+  await second.getByText(`A little hello ${tag}`).waitFor();
+  record('account B uploads and publishes a photo post');
+
+  await first.goto(origin);
+  const post = first.locator('.post-card').filter({ hasText: `A little hello ${tag}` });
+  await post.waitFor();
+  if (await post.getByRole('button', { name: 'Like' }).count()) await post.getByRole('button', { name: 'Like' }).click();
+  await post.getByRole('button', { name: 'Comments' }).click();
+  await post.getByPlaceholder('Add a thoughtful comment…').fill('This is lovely!');
+  await post.getByRole('button', { name: 'Post', exact: true }).click();
+  await post.getByText('This is lovely!').waitFor();
+  record('account A sees the followed post, likes it, and comments');
+
+  await first.goto(`${origin}/profile/${noah.username}`);
+  await first.getByRole('button', { name: 'Message', exact: true }).click();
+  await first.locator('.connection-state.connected').waitFor({ timeout: 10000 });
+  await second.goto(`${origin}/profile/${alice.username}`);
+  await second.getByRole('button', { name: 'Message', exact: true }).click();
+  await second.locator('.connection-state.connected').waitFor({ timeout: 10000 });
+  await first.getByPlaceholder('Write a message…').fill(`Hello from ${tag}`);
+  await first.getByRole('button', { name: 'Send message' }).click();
+  await second.locator('.chat-messages').getByText(`Hello from ${tag}`).waitFor({ timeout: 10000 });
+  record('real-time one-to-one text delivery between independent browser sessions');
+
+  await first.locator('input[aria-label="Share an image"]').count().catch(()=>0);
+  await first.locator('input[type="file"][accept^="image/jpeg"]').setInputFiles(png);
+  await first.locator('.chat-messages .message-bubble img').last().waitFor();
+  await first.getByPlaceholder('Write a message…').fill('A photo for you');
+  await first.getByRole('button', { name: 'Send message' }).click();
+  await second.locator('.chat-messages .message-bubble p').filter({ hasText: 'A photo for you' }).last().waitFor({ timeout: 10000 });
+  await second.locator('.chat-messages .message-bubble img').last().waitFor();
+  record('private image upload and real-time image delivery between conversation members');
+
+  const conversationId = new URL(first.url()).searchParams.get('conversation');
+  const privateImageUrl = await first.locator('.chat-messages .message-bubble img').last().getAttribute('src');
+
+  await second.locator('.sidebar-user button[title="Log out"]').click();
+  await second.locator('input[name="email"]').fill(noah.email);
+  await second.locator('input[name="password"]').fill(noah.password);
+  await second.getByRole('button', { name: 'Sign in' }).click();
+  await second.getByRole('heading', { name: 'Good to see you, Noah' }).waitFor();
+  record('account B logout and login with persistent account credentials');
+
+  const iris = { name: 'Iris Demo', username: 'demo_iris', email: 'iris.demo@example.test', password: 'Jengram-demo-2026!' };
+  await loginOrRegister(third, iris);
+  const forbiddenHistory = await c.request.get(`${origin}/api/conversations/${conversationId}/messages`);
+  const forbiddenImage = await c.request.get(new URL(privateImageUrl, origin).toString());
+  if (forbiddenHistory.status() !== 404 || forbiddenImage.status() !== 404) throw new Error(`Non-member access was not denied (history ${forbiddenHistory.status()}, image ${forbiddenImage.status()}).`);
+  record('a separately registered non-member cannot read conversation history or private image media');
+
+  if (process.env.E2E_V2 === '1') {
+    const groupName = `V2 circle ${tag}`;
+    const oliver = { name: 'Oliver Demo', username: 'demo_oliver', email: 'oliver.demo@example.test', password: 'Jengram-demo-2026!' };
+    await first.goto(`${origin}/messages`);
+    await first.getByRole('button', { name: 'Create group' }).click();
+    await first.getByPlaceholder('Group name').fill(groupName);
+    await first.getByPlaceholder('Usernames, separated by commas').fill(`${noah.username}, ${iris.username}`);
+    await first.getByRole('button', { name: 'Create group' }).last().click();
+    await first.locator('.chat-header').getByText(groupName).waitFor({ timeout: 10000 });
+    record('V2 creates a group conversation with two selected members');
+    const groupId = new URL(first.url()).searchParams.get('conversation');
+    await loginOrRegister(fourth, oliver);
+    const forbiddenGroupHistory = await d.request.get(`${origin}/api/conversations/${groupId}/messages`);
+    if (forbiddenGroupHistory.status() !== 404) throw new Error(`A non-member read group history (HTTP ${forbiddenGroupHistory.status()}).`);
+    record('V2 blocks a registered non-member from group history');
+
+    for (const page of [second, third]) {
+      await page.goto(`${origin}/messages`);
+      const thread = page.locator('.thread-list').getByText(groupName);
+      await thread.waitFor({ timeout: 10000 });
+      await thread.click();
+      await page.locator('.connection-state.connected').waitFor({ timeout: 10000 });
+    }
+    await first.locator('.chat-header').getByText(/2 online/).waitFor({ timeout: 7000 });
+    record('V2 online presence updates across group members');
+
+    await second.getByPlaceholder('Write a message…').fill(`group message ${tag}`);
+    await first.locator('.typing-indicator').waitFor({ timeout: 5000 });
+    record('V2 typing indicator reaches other group members');
+    await second.getByRole('button', { name: 'Send message' }).click();
+    await Promise.all([first, third].map(page => page.locator('.chat-messages').getByText(`group message ${tag}`).waitFor({ timeout: 10000 })));
+    record('V2 group message arrives in real time to two other members');
+
+    const messageId = await first.evaluate(async id => {
+      const response = await fetch(`/api/conversations/${id}/messages`, { credentials: 'include' });
+      const result = await response.json();
+      return result.messages.at(-1)?.id;
+    }, groupId);
+    const forbiddenEdit = await fourth.evaluate(async id => {
+      const response = await fetch(`/api/messages/${id}`, { method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: 'unauthorized edit' }) });
+      return response.status;
+    }, messageId);
+    if (forbiddenEdit !== 404) throw new Error(`A non-member edited the message (HTTP ${forbiddenEdit}).`);
+    record('V2 blocks a non-member from editing group messages');
+
+    let ownMessage = second.locator('.message-row.mine').filter({ hasText: `group message ${tag}` });
+    await ownMessage.getByRole('button', { name: 'React ❤️' }).click();
+    await first.locator('.chat-messages').getByRole('button', { name: '❤️' }).waitFor({ timeout: 5000 });
+    record('V2 emoji reaction is visible to another group member');
+    second.once('dialog', dialog => dialog.accept(`edited ${tag}`));
+    await ownMessage.getByRole('button', { name: 'Edit' }).click();
+    await first.locator('.chat-messages').getByText(`edited ${tag}`).waitFor({ timeout: 5000 });
+    record('V2 sender can edit a message and other members receive the edit');
+    ownMessage = second.locator('.message-row.mine').filter({ hasText: `edited ${tag}` });
+    second.once('dialog', dialog => dialog.accept());
+    await ownMessage.getByRole('button', { name: 'Delete' }).click();
+    await first.locator('.chat-messages').getByText('Message deleted').waitFor({ timeout: 5000 });
+    record('V2 sender can delete a message and other members receive the deletion');
+  }
+
+  await mkdir('.dist', { recursive: true });
+  await first.goto(origin);
+  await first.screenshot({ path: '.dist/jengram-demo.png', fullPage: true });
+  console.log(JSON.stringify({ accounts: [alice.username, noah.username], checks: results }, null, 2));
+  succeeded = true;
+} catch (error) {
+  console.error(error);
+} finally {
+  await a.close(); await b.close(); await c.close(); await d.close();
+  await Promise.race([browser.close(), new Promise(resolve => setTimeout(resolve, 1500))]);
+  process.exit(succeeded ? 0 : 1);
+}

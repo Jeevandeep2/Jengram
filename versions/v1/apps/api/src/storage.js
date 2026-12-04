@@ -1,0 +1,110 @@
+import './env.js';
+import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { randomUUID } from 'node:crypto';
+import { mkdir, stat, readFile } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const env = process.env;
+export const useS3 = env.STORAGE_DRIVER === 's3';
+const localRoot = resolve(env.LOCAL_MEDIA_DIR || fileURLToPath(new URL('../storage/files', import.meta.url)));
+export const s3 = new S3Client({
+  region: env.S3_REGION || 'us-east-1',
+  endpoint: env.S3_ENDPOINT || undefined,
+  forcePathStyle: Boolean(env.S3_ENDPOINT),
+  credentials: env.S3_ACCESS_KEY ? { accessKeyId: env.S3_ACCESS_KEY, secretAccessKey: env.S3_SECRET_KEY } : undefined,
+});
+const privateS3 = new S3Client({
+  region: env.S3_REGION || 'us-east-1', endpoint: env.S3_ENDPOINT || undefined,
+  forcePathStyle: Boolean(env.S3_ENDPOINT),
+  credentials: env.S3_ACCESS_KEY ? { accessKeyId: env.S3_ACCESS_KEY, secretAccessKey: env.S3_SECRET_KEY } : undefined,
+});
+
+const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'video/mp4', 'video/webm']);
+const extensionTypes = { '.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp','.avif':'image/avif','.mp4':'video/mp4','.webm':'video/webm' };
+export const publicMediaUrl = key => `${(env.S3_PUBLIC_URL || '').replace(/\/$/, '')}/${key.split('/').map(encodeURIComponent).join('/')}`;
+export const mediaUrl = key => useS3 ? publicMediaUrl(key) : `/media/${key.split('/').map(encodeURIComponent).join('/')}`;
+function localFile(key) {
+  const path = resolve(localRoot, key);
+  const rel = relative(localRoot, path);
+  if (!rel || rel.startsWith('..') || isAbsolute(rel)) throw Object.assign(new Error('Invalid media key.'), { statusCode: 400 });
+  return path;
+}
+
+export async function presignUpload(userId, { contentType, purpose, size }) {
+  if (!allowedTypes.has(contentType)) throw Object.assign(new Error('Use a JPG, PNG, WebP, AVIF, MP4, or WebM file.'), { statusCode: 400 });
+  if (purpose === 'avatar' && !contentType.startsWith('image/')) throw Object.assign(new Error('Profile pictures must be images.'), { statusCode: 400 });
+  if (purpose === 'story' && !contentType.startsWith('image/')) throw Object.assign(new Error('Stories must be images.'), { statusCode: 400 });
+  const maxBytes = purpose === 'avatar' ? 8_000_000 : purpose === 'message' ? 15_000_000 : 50_000_000;
+  if (!Number.isSafeInteger(size) || size < 1 || size > maxBytes) throw Object.assign(new Error(`Choose a file under ${Math.round(maxBytes / 1_000_000)} MB.`), { statusCode: 400 });
+  const extension = contentType.split('/')[1].replace('jpeg', 'jpg');
+  const key = `users/${userId}/${purpose}/${randomUUID()}.${extension}`;
+  if (!useS3) return { key, uploadUrl: `/api/uploads/local?key=${encodeURIComponent(key)}&contentType=${encodeURIComponent(contentType)}`, mediaUrl: mediaUrl(key), mode: 'local', requiredHeaders: { 'Content-Type': 'application/octet-stream' } };
+  const client = purpose === 'message' ? privateS3 : s3;
+  const bucket = purpose === 'message' ? (env.S3_PRIVATE_BUCKET || 'jengram-private') : (env.S3_BUCKET || 'jengram-media');
+  const uploadUrl = await getSignedUrl(client, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType, ContentLength: size }), { expiresIn: 300 });
+  return { key, uploadUrl, mediaUrl: publicMediaUrl(key), mode: 's3', requiredHeaders: { 'Content-Type': contentType } };
+}
+
+export function assertOwnedMedia(userId, key) {
+  if (typeof key !== 'string' || !key.startsWith(`users/${userId}/`) || key.length > 512 || key.includes('..')) {
+    throw Object.assign(new Error('That media upload does not belong to your account.'), { statusCode: 400 });
+  }
+}
+
+export async function assertUploadedMedia(userId, key, purpose, maxBytes) {
+  const expectedPurpose = purpose === 'post' ? ['post'] : [purpose];
+  if (typeof key !== 'string' || !expectedPurpose.some(value => key.startsWith(`users/${userId}/${value}/`))) throw Object.assign(new Error('That media upload does not belong to your account.'), { statusCode: 400 });
+  const isPrivate = purpose === 'message';
+  const imageOnly = purpose === 'message' || purpose === 'avatar' || purpose === 'story';
+  if (!useS3) {
+    try {
+      const info = await stat(localFile(key));
+      if (!info.isFile() || !info.size || info.size > maxBytes) throw Object.assign(new Error('The uploaded file is too large.'), { statusCode: 400 });
+      const contentType = extensionTypes[extname(key).toLowerCase()];
+      if (!contentType || (imageOnly && !contentType.startsWith('image/'))) throw Object.assign(new Error('This media type is not allowed for that upload.'), { statusCode: 400 });
+      return { ContentLength: info.size, ContentType: contentType };
+    } catch (error) {
+      if (error.statusCode) throw error;
+      throw Object.assign(new Error('Finish uploading the file before sharing it.'), { statusCode: 400 });
+    }
+  }
+  const bucket = isPrivate ? (env.S3_PRIVATE_BUCKET || 'jengram-private') : (env.S3_BUCKET || 'jengram-media');
+  const client = isPrivate ? privateS3 : s3;
+  try {
+    const result = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+    if (!result.ContentLength || result.ContentLength > maxBytes) throw Object.assign(new Error('The uploaded file is too large.'), { statusCode: 400 });
+    if (imageOnly && result.ContentType && !result.ContentType.startsWith('image/')) throw Object.assign(new Error('This media type is not allowed for that upload.'), { statusCode: 400 });
+    return result;
+  } catch (error) {
+    if (error.statusCode) throw error;
+    throw Object.assign(new Error('Finish uploading the file before sharing it.'), { statusCode: 400 });
+  }
+}
+
+export async function privateMediaUrl(key) {
+  if (!useS3) return `/api/messages/media?key=${encodeURIComponent(key)}`;
+  return getSignedUrl(privateS3, new GetObjectCommand({ Bucket: env.S3_PRIVATE_BUCKET || 'jengram-private', Key: key }), { expiresIn: 300 });
+}
+
+export async function saveLocalUpload(key, contentType, body) {
+  const allowed = new Set(['image/jpeg','image/png','image/webp','image/avif','video/mp4','video/webm']);
+  if (!allowed.has(contentType)) throw Object.assign(new Error('Unsupported media type.'), { statusCode: 415 });
+  if (extensionTypes[extname(key).toLowerCase()] !== contentType) throw Object.assign(new Error('The file type does not match its upload.'), { statusCode: 415 });
+  const destination = localFile(key);
+  await mkdir(dirname(destination), { recursive: true });
+  await new Promise((resolvePromise, reject) => {
+    const output = createWriteStream(destination, { flags: 'wx' });
+    output.once('error', reject); output.once('finish', resolvePromise); output.end(body);
+  });
+}
+
+export async function readLocalMedia(key) {
+  const path = localFile(key);
+  const mime = extensionTypes[extname(key).toLowerCase()];
+  if (!mime) throw Object.assign(new Error('Media not found.'), { statusCode: 404 });
+  try { return { body: await readFile(path), mime }; }
+  catch { throw Object.assign(new Error('Media not found.'), { statusCode: 404 }); }
+}
