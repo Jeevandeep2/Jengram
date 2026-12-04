@@ -8,4 +8,6 @@ coverage/
 uploads/
 storage/
 apps/api/storage/files/
+versions/v2/
+versions/v2-stable/
 .DS_Store

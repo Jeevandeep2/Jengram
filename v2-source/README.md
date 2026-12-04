@@ -1,0 +1,57 @@
+# Jengram
+
+Jengram is an original, full-stack social app for sharing photo and video posts, following people, browsing an explore feed, posting 24-hour stories, and chatting privately in real time. It uses its own name, mark, interface, and implementation.
+
+## Run locally
+
+Requirements: Node.js 24+, npm 10+, and Docker Desktop (or a PostgreSQL 17 server).
+
+1. Copy `.env.example` to `.env` and set `WEB_ORIGIN=http://localhost:5173` for the Vite development server. The example is otherwise for local development only.
+2. Install packages with `npm install`.
+3. Start PostgreSQL with `npm run db:up`.
+4. In one terminal run `npm run dev`.
+5. Open <http://localhost:5173>. The API is at <http://localhost:4000/health>.
+
+The API creates the database tables on startup. Local uploads are stored under `apps/api/storage/files`; that directory is ignored by Git. Docker keeps database and media data in named volumes.
+
+Create two accounts in separate browser profiles to try follows, posts, comments, likes, and direct messages. Use the search box in Messages to open a conversation. A development-only starter image is not bundled; upload your own images or videos.
+
+## Deploy with Docker
+
+The Compose stack serves the web app and API through one origin, with PostgreSQL and a persistent media volume. The API is kept on the internal Docker network:
+
+```sh
+cp .env.example .env
+# Set DOCKER_WEB_ORIGIN to the public HTTPS site, use a strong POSTGRES_PASSWORD,
+# and configure production database/storage values before exposing the service.
+docker compose up --build -d
+```
+
+Open <http://localhost:8080>. `DOCKER_WEB_ORIGIN` controls API origin checks for the container stack; `WEB_ORIGIN` is used by the local development server. For a public deployment, put this service behind an HTTPS reverse proxy, set `NODE_ENV=production` and `COOKIE_SECURE=true`, use a strong unique `POSTGRES_PASSWORD`, and provide production secrets outside source control. Keep the web app and API on the same site so the HttpOnly session cookie works with browser SameSite protections. Configure the proxy to forward WebSocket upgrades. PostgreSQL is bound to localhost only.
+
+For cloud media, set `STORAGE_DRIVER=s3`, `S3_REGION`, `S3_BUCKET`, `S3_PRIVATE_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, and `S3_PUBLIC_URL`; `S3_ENDPOINT` is optional for S3-compatible services. The public bucket should permit public object reads for posts, avatars, and stories. The private bucket must deny anonymous reads; Jengram issues short-lived signed viewing URLs after checking conversation membership. Set bucket CORS to the exact web origin and allow `PUT`, `GET`, and `HEAD`. Keep the API credentials server-side.
+
+## Main commands
+
+```sh
+npm run dev       # Vite + Fastify development servers
+npm run build     # Production web bundle
+npm test          # API unit tests
+npm run test:e2e  # Two-user browser flow (start the app first)
+npm run db:up     # PostgreSQL
+npm run db:down   # Stop the local stack
+docker compose up --build -d  # Deployable one-origin stack
+```
+
+## Security and current scope
+
+- Passwords use per-user scrypt hashes. Sessions are random opaque tokens stored as SHA-256 digests and sent only in HttpOnly, SameSite cookies.
+- State-changing API requests validate browser Origin. Login and registration are rate limited. Database calls are parameterized.
+- Conversation history and message attachments are available only to conversation members. Message files use private storage; local media reads check membership, and S3 reads use short-lived signed URLs.
+- Posts, avatars, and stories are public social content. Stories expire from feed queries after 24 hours.
+- The current application is a single API instance. WebSocket delivery is in-process; a multi-replica deployment needs a shared pub/sub adapter such as Redis before scaling API replicas.
+- Public deployment still needs a domain/HTTPS proxy and a production database plus cloud object-storage account and credentials. Local development uses PostgreSQL and durable local media, so no external account is needed to run the app.
+
+## Project continuity
+
+See [PROJECT-CONTEXT.md](PROJECT-CONTEXT.md) for the architecture, implementation history, analysis evidence, known gaps, and next steps. The project demo and REA evidence report will be written to `DEMO-REPORT.md` after the requested analyses and two-account checks are complete.

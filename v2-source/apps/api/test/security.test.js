@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { hashPassword, verifyPassword, hashToken, createSessionToken, cookieOptions } from '../src/auth.js';
+import { assertOwnedMedia, assertUploadedMedia, presignUpload, readLocalMedia, saveLocalUpload } from '../src/storage.js';
+
+test('passwords are salted and verify only the matching password', async () => {
+  const one = await hashPassword('a-long-demo-password');
+  const two = await hashPassword('a-long-demo-password');
+  assert.notEqual(one, two);
+  assert.equal(await verifyPassword('a-long-demo-password', one), true);
+  assert.equal(await verifyPassword('incorrect-password', one), false);
+});
+
+test('sessions are opaque and cookies are HttpOnly with SameSite protection', () => {
+  const token = createSessionToken();
+  assert.equal(token.length >= 40, true);
+  assert.notEqual(hashToken(token), token);
+  assert.equal(hashToken(token).length, 64);
+  const options = cookieOptions();
+  assert.equal(options.httpOnly, true);
+  assert.equal(options.sameSite, 'lax');
+});
+
+test('uploads enforce file type, size, and user-scoped keys', async () => {
+  const user = randomUUID();
+  const upload = await presignUpload(user, { contentType: 'image/png', purpose: 'post', size: 68 });
+  assert.match(upload.key, new RegExp(`^users/${user}/post/`));
+  assert.equal(upload.mode, 'local');
+  assert.throws(() => assertOwnedMedia(randomUUID(), upload.key));
+  await assert.rejects(() => presignUpload(user, { contentType: 'text/html', purpose: 'post', size: 12 }), /Use a JPG/);
+  await assert.rejects(() => presignUpload(user, { contentType: 'image/png', purpose: 'story', size: 51_000_000 }), /under 50 MB/);
+});
+
+test('local upload validation and private media path handling', async () => {
+  const user = randomUUID();
+  const upload = await presignUpload(user, { contentType: 'image/png', purpose: 'post', size: 68 });
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jV9sAAAAASUVORK5CYII=', 'base64');
+  await saveLocalUpload(upload.key, 'image/png', png);
+  const metadata = await assertUploadedMedia(user, upload.key, 'post', 1_000_000);
+  assert.equal(metadata.ContentType, 'image/png');
+  assert.deepEqual((await readLocalMedia(upload.key)).body, png);
+  await assert.rejects(() => assertUploadedMedia(randomUUID(), upload.key, 'post', 1_000_000), /does not belong/);
+  await assert.rejects(() => saveLocalUpload(upload.key.replace(/\.png$/, '.jpg'), 'image/png', png), /does not match/);
+});

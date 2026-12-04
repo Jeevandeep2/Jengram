@@ -54,9 +54,9 @@ Build a production-oriented, original social networking application called Jengr
 1. V1 code is in `apps/`; an isolated source snapshot is retained in `versions/v1/`.
 2. V1 two-account testing passed; exact coverage is in `DEMO-REPORT.md`.
 3. V1 REA analysis and traces are complete at the partial coverage described in `DEMO-REPORT.md`; reuse Evidence IDs there.
-4. V2 source is in `versions/v2/`; `versions/v2-stable/` is the stable file copy used for REA and GitHub because OneDrive-backed entries changed during analysis.
+4. V2 source originated in OneDrive-backed `versions/v2/`; `versions/v2-stable/` was the stable REA analysis copy. `v2-source/` is the regular-file mirror committed to GitHub. Work from `v2-source/` when changing V2; the two `versions/` directories are ignored local copies.
 5. V2 REA analysis and comparison are complete but partial. Parent Evidence IDs and observed REA diff counts are in `DEMO-REPORT.md`; reuse these rather than repeating analysis.
-6. Push milestones are on GitHub `main` through docs. Commit/push `versions/v2-stable` as the advanced-chat milestone; then confirm a clean local tree and remote HEAD.
+6. Push milestones are on GitHub `main` through the V2 analysis report. Commit/push `v2-source/` as the advanced-chat milestone; then confirm the remote HEAD. Exact-logo replacement is pending the original image file being available in the workspace.
 
 ## Known gaps / decisions to revisit
 

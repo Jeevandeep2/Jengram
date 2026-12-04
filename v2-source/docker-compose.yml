@@ -1,0 +1,48 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: jengram
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-jengram_local_only}
+      POSTGRES_DB: jengram
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - jengram-postgres:/var/lib/postgresql/data
+      - ./apps/api/sql/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jengram -d jengram"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      WEB_ORIGIN: ${DOCKER_WEB_ORIGIN:-http://localhost:8080}
+      DATABASE_URL: postgres://jengram:${POSTGRES_PASSWORD:-jengram_local_only}@postgres:5432/jengram
+      LOCAL_MEDIA_DIR: /app/apps/api/storage/files
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      TRUST_PROXY: "true"
+    volumes:
+      - jengram-media:/app/apps/api/storage/files
+    depends_on:
+      postgres:
+        condition: service_healthy
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_started
+volumes:
+  jengram-postgres:
+  jengram-media:
