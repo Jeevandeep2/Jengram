@@ -41,6 +41,31 @@ try {
   await loginOrRegister(first, alice); record('account A registration/login and authenticated feed');
   await loginOrRegister(second, noah); record('account B registration/login in an independent browser context');
 
+  await first.goto(`${origin}/profile/${alice.username}`);
+  await first.getByRole('button', { name: /Edit profile/ }).click();
+  const avatarUpload = first.waitForResponse(response => response.url().includes('/api/uploads/local') && response.ok());
+  await first.locator('.modal-card input[type="file"]').setInputFiles(png);
+  await avatarUpload;
+  const profileBio = `Browser check ${tag}`;
+  await first.locator('.modal-card textarea[name="bio"]').fill(profileBio);
+  await first.getByRole('button', { name: 'Save changes' }).click();
+  await first.locator('.profile-bio').getByText(profileBio).waitFor({ timeout: 10000 });
+  await first.locator('.profile-top .avatar img').waitFor({ timeout: 5000 });
+  record('account A edits profile name, bio, and profile picture');
+
+  await first.goto(origin);
+  await first.locator('.stories-strip .story-item').first().click();
+  const storyResponse = first.waitForResponse(response => response.url().endsWith('/api/stories') && response.request().method() === 'POST' && response.ok());
+  await first.locator('.modal-card input[type="file"]').setInputFiles(png);
+  await first.getByRole('button', { name: 'Share story' }).click();
+  await storyResponse;
+  await first.waitForFunction(async username => {
+    const response = await fetch('/api/stories', { credentials: 'include' });
+    const data = await response.json();
+    return data.stories.some(story => story.username === username);
+  }, alice.username);
+  record('account A uploads and publishes a story visible in its story list');
+
   await first.locator('.search-box input').fill(noah.username);
   await first.locator('.search-result').getByText(noah.name).waitFor();
   await first.goto(`${origin}/profile/${noah.username}`);
@@ -65,6 +90,14 @@ try {
   await post.getByRole('button', { name: 'Post', exact: true }).click();
   await post.getByText('This is lovely!').waitFor();
   record('account A sees the followed post, likes it, and comments');
+
+  await second.goto(`${origin}/notifications`);
+  await second.locator('.notification-row').filter({ hasText: 'Maya Demo' }).first().waitFor({ timeout: 10000 });
+  await second.waitForFunction(async () => {
+    const response = await fetch('/api/notifications', { credentials: 'include' });
+    return (await response.json()).unreadCount === 0;
+  }, { timeout: 5000 });
+  record('account B receives follow/like/comment notifications and reads them');
 
   await first.goto(`${origin}/profile/${noah.username}`);
   await first.getByRole('button', { name: 'Message', exact: true }).click();
@@ -102,6 +135,15 @@ try {
   const forbiddenImage = await c.request.get(new URL(privateImageUrl, origin).toString());
   if (forbiddenHistory.status() !== 404 || forbiddenImage.status() !== 404) throw new Error(`Non-member access was not denied (history ${forbiddenHistory.status()}, image ${forbiddenImage.status()}).`);
   record('a separately registered non-member cannot read conversation history or private image media');
+
+  await second.goto(origin);
+  const ownPost = second.locator('.post-card').filter({ hasText: `A little hello ${tag}` });
+  await ownPost.waitFor();
+  const deletionDialog = second.waitForEvent('dialog').then(dialog => dialog.accept());
+  await ownPost.getByRole('button', { name: 'Post options' }).click();
+  await deletionDialog;
+  await ownPost.waitFor({ state: 'detached', timeout: 10000 });
+  record('account B deletes its own post');
 
   if (process.env.E2E_V2 === '1') {
     const groupName = `V2 circle ${tag}`;
