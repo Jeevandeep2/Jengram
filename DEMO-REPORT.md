@@ -12,6 +12,7 @@ Jengram is an original React/Vite frontend and Fastify/PostgreSQL backend. V1 in
 - `npm run build`: passed.
 - Browser end-to-end run: passed all nine checks using separate Chrome contexts for two members and a third non-member: account registration/login; follow; photo post; feed visibility, like and comment; real-time text; private image upload/delivery; logout/login; and denial of private conversation history and image access to a non-member.
 - The same nine browser checks passed against the built Docker Compose app at `http://localhost:8080`. Both Docker images built, all three Compose services started, PostgreSQL reported healthy, and `/health` through Nginx returned HTTP 200.
+- Revalidation on the current workspace: `npm test` passed all 4 API tests (the web workspace has no unit tests), `npm run build` passed, and the 9-check Docker E2E run passed with `E2E_ORIGIN=http://localhost:8080`. A run with `127.0.0.1:8080` first got 403 because the configured Compose `WEB_ORIGIN` is `http://localhost:8080`; using the configured origin passed.
 - Screenshot: `.dist/jengram-demo.png`.
 - PostgreSQL 17 was started locally in Docker and reported healthy. The V1 API and Vite development server were run locally.
 
@@ -44,6 +45,8 @@ The V1-to-V2 comparison Evidence is `ev_17199e2e84176c4c26f629dbb52a41fb74e1aae2
 ## Deployment and remaining blockers
 
 The Docker Compose deployment definition and setup instructions are in the repository. No public deployment was performed. Public use requires an operator-supplied HTTPS domain/hosting, production PostgreSQL, and S3-compatible storage credentials/buckets (or another configured persistent storage service). No cloud credentials were provided. For multiple API replicas, V2 presence and realtime fan-out need shared pub/sub; current WebSocket state is process-local. Production launch also needs backups, moderation/abuse operations, media processing, and an external security review.
+
+The user requested that the latest supplied logo image replace the mark without any edits. The exact raster file is not present in the workspace; `apps/web/public/jengram-mark.svg` remains active. Place the original file at `apps/web/public/jengram-logo.png` (or attach it as a downloadable file) before making the byte-identical asset replacement and updating the V1/V2 app references. No logo conversion or recreation is claimed.
 
 ## Continuity
 
