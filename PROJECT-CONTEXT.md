@@ -54,9 +54,9 @@ Build a production-oriented, original social networking application called Jengr
 1. V1 code is in `apps/`; an isolated source snapshot is retained in `versions/v1/`.
 2. V1 two-account testing passed; exact coverage is in `DEMO-REPORT.md`.
 3. V1 REA analysis and traces are complete at the partial coverage described in `DEMO-REPORT.md`; reuse Evidence IDs there.
-4. V2 source is in `versions/v2/`; advanced messaging features are implemented and the extended browser suite passes. The OneDrive files have produced transient `artifact_changed` results; create a stable source-only snapshot locally before attempting V2 analysis.
-5. Analyze V2 with the same source path selection/profile as V1, then run `compare_application_versions` with the retained parent IDs. Report comparison results only after REA returns Evidence.
-6. Update this file and `DEMO-REPORT.md` after each verification pass.
+4. V2 source is in `versions/v2/`; `versions/v2-stable/` is the stable file copy used for REA and GitHub because OneDrive-backed entries changed during analysis.
+5. V2 REA analysis and comparison are complete but partial. Parent Evidence IDs and observed REA diff counts are in `DEMO-REPORT.md`; reuse these rather than repeating analysis.
+6. Push milestones are on GitHub `main` through docs. Commit/push `versions/v2-stable` as the advanced-chat milestone; then confirm a clean local tree and remote HEAD.
 
 ## Known gaps / decisions to revisit
 
