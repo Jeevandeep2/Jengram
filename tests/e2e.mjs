@@ -41,6 +41,25 @@ try {
   await loginOrRegister(first, alice); record('account A registration/login and authenticated feed');
   await loginOrRegister(second, noah); record('account B registration/login in an independent browser context');
 
+  const peerKeysReady = await first.evaluate(async username => {
+    const wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+    const created = await fetch('/api/conversations', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username }) });
+    if (!created.ok) throw new Error(`Could not prepare the direct chat: ${created.status}`);
+    const { conversation } = await created.json();
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const response = await fetch(`/api/conversations/${conversation.id}/keys`, { credentials: 'include' });
+      if (response.ok) {
+        const { keys } = await response.json();
+        if (keys.length === 2 && keys.every(member => member.publicKey)) return true;
+      }
+      await wait(200);
+    }
+    return false;
+  }, noah.username);
+  if (!peerKeysReady) throw new Error('Both signed-in accounts should publish encryption keys before either opens Messages.');
+  if (new URL(second.url()).pathname === '/messages') throw new Error('The recipient test account unexpectedly opened Messages.');
+  record('both accounts publish secure chat keys after sign-in, before the recipient opens Messages');
+
   await first.goto(`${origin}/profile/${alice.username}`);
   await first.getByRole('button', { name: /Edit profile/ }).click();
   const avatarUpload = first.waitForResponse(response => response.url().includes('/api/uploads/local') && response.ok());

@@ -3,6 +3,7 @@ import { api } from './api.js';
 const databaseName = 'jengram-identity-v1';
 const storeName = 'identities';
 const encoder = new TextEncoder();
+const identitySetup = new Map();
 
 function openVault() {
   return new Promise((resolve, reject) => {
@@ -41,7 +42,7 @@ async function fingerprint(publicKey) {
   return [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, '0')).join('').match(/.{1,4}/g).join(' ');
 }
 
-export async function ensureMessagingIdentity(userId) {
+async function createMessagingIdentity(userId) {
   let identity = await readIdentity(userId);
   if (!identity) {
     const generated = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
@@ -56,6 +57,14 @@ export async function ensureMessagingIdentity(userId) {
   const keyFingerprint = await fingerprint(identity.publicKey);
   await api('/messages/keys', { method: 'PUT', body: { publicKey: identity.publicKey, fingerprint: keyFingerprint } });
   return { ...identity, fingerprint: keyFingerprint, userId };
+}
+
+export function ensureMessagingIdentity(userId) {
+  if (!identitySetup.has(userId)) {
+    const pending = createMessagingIdentity(userId).finally(() => identitySetup.delete(userId));
+    identitySetup.set(userId, pending);
+  }
+  return identitySetup.get(userId);
 }
 
 export async function getConversationKeys(conversationId) {
@@ -89,7 +98,7 @@ async function encryptForRecipient(payload, conversationId, senderId, recipientI
 export async function encryptMessage(payload, conversationId, senderId, keyDirectory) {
   const recipients = {};
   for (const [recipientId, item] of Object.entries(keyDirectory)) {
-    if (!item?.publicKey) throw new Error('A conversation member has not set up an encryption key yet. Ask them to open Messages and try again.');
+    if (!item?.publicKey) throw new Error('Your friend’s secure chat key is not ready yet. Ask them to sign in to Jengram once; their key is prepared automatically. Your draft is still here.');
     recipients[recipientId] = await encryptForRecipient(payload, conversationId, senderId, recipientId, item.publicKey);
   }
   return { version: 1, recipients };
