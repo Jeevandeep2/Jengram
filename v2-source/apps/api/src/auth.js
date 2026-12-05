@@ -40,7 +40,8 @@ export async function authenticate(request, reply) {
 
 export async function requireSameOrigin(request, reply) {
   const origin = request.headers.origin;
-  if (origin && origin !== (process.env.WEB_ORIGIN || 'http://localhost:5173')) {
+  const allowedOrigins = new Set((process.env.WEB_ORIGIN || 'http://localhost:5173').split(',').map(value => value.trim()).filter(Boolean));
+  if (origin && !allowedOrigins.has(origin)) {
     return reply.code(403).send({ error: 'This request came from an untrusted origin.' });
   }
 }

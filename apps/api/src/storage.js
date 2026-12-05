@@ -2,7 +2,7 @@ import './env.js';
 import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { randomUUID } from 'node:crypto';
-import { mkdir, stat, readFile } from 'node:fs/promises';
+import { mkdir, stat, readFile, writeFile } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -99,6 +99,22 @@ export async function saveLocalUpload(key, contentType, body) {
     const output = createWriteStream(destination, { flags: 'wx' });
     output.once('error', reject); output.once('finish', resolvePromise); output.end(body);
   });
+}
+
+export async function ensureCuratedMedia(key, contentType, body) {
+  if (extensionTypes[extname(key).toLowerCase()] !== contentType) throw new Error('Invalid curated media type.');
+  if (useS3) {
+    const bucket = env.S3_BUCKET || 'jengram-media';
+    try { await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: key })); return; }
+    catch (error) { if (error.name !== 'NotFound' && error.$metadata?.httpStatusCode !== 404) throw error; }
+    await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType, CacheControl: 'public, max-age=31536000, immutable' }));
+    return;
+  }
+  const destination = localFile(key);
+  try { const info = await stat(destination); if (info.isFile() && info.size) return; }
+  catch { /* copy the bundled asset below */ }
+  await mkdir(dirname(destination), { recursive: true });
+  await writeFile(destination, body, { flag: 'wx' }).catch(error => { if (error.code !== 'EEXIST') throw error; });
 }
 
 export async function readLocalMedia(key) {

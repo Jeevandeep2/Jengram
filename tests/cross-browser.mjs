@@ -29,6 +29,25 @@ async function register(page, person) {
 try {
   await register(chromePage, people[0]);
   await register(edgePage, people[1]);
+  await edgePage.evaluate(() => {
+    window.__notificationToneCount = 0;
+    class TestAudioContext {
+      constructor() { this.currentTime = 0; this.state = 'running'; this.destination = {}; }
+      createOscillator() { return { frequency: {}, connect() {}, start() { window.__notificationToneCount += 1; }, stop() {} }; }
+      createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
+      resume() { return Promise.resolve(); }
+    }
+    window.AudioContext = TestAudioContext;
+  });
+
+  await chromePage.goto(`${origin}/explore`);
+  await chromePage.getByPlaceholder('Find people or moments').fill(people[1].username);
+  const exploreFriend = chromePage.locator('.people-results button').filter({ hasText: people[1].username });
+  await exploreFriend.waitFor({ timeout: 10000 });
+  await exploreFriend.click();
+  await chromePage.locator('.profile-name-row').getByRole('button', { name: 'Follow', exact: true }).click();
+  await chromePage.locator('.profile-name-row').getByRole('button', { name: 'Following', exact: true }).waitFor({ timeout: 10000 });
+  await edgePage.waitForFunction(() => window.__notificationToneCount >= 2, { timeout: 10000 });
 
   await chromePage.goto(`${origin}/messages`);
   await chromePage.locator('#new-chat').fill(people[1].username);
@@ -68,11 +87,34 @@ try {
   await edgePage.getByRole('button', { name: 'Send message' }).click();
   await chromePage.locator('.chat-messages .message-bubble p').filter({ hasText: reply }).waitFor({ timeout: 10000 });
 
+  await chromePage.setViewportSize({ width: 390, height: 844 });
+  await chromePage.goto(origin);
+  await chromePage.locator('.post-card').first().waitFor({ timeout: 10000 });
+  const mobileFeed = await chromePage.evaluate(() => ({
+    width: innerWidth,
+    documentWidth: document.documentElement.scrollWidth,
+    posts: document.querySelectorAll('.post-card').length,
+    loadedPhotos: [...document.querySelectorAll('.post-card .post-media img')].filter(image => image.complete && image.naturalWidth > 0).length,
+    mobileNavVisible: getComputedStyle(document.querySelector('.mobile-nav')).display !== 'none',
+  }));
+  assert.equal(mobileFeed.documentWidth, mobileFeed.width, 'mobile feed should not overflow horizontally');
+  assert.ok(mobileFeed.posts >= 5, 'curated feed posts should appear for a new account');
+  assert.ok(mobileFeed.loadedPhotos >= 4, 'curated photos should load from app media storage');
+  assert.equal(mobileFeed.mobileNavVisible, true, 'mobile navigation should be visible');
+  await chromePage.getByRole('button', { name: 'Mute notification sounds' }).click();
+  assert.equal(await chromePage.evaluate(() => localStorage.getItem('jengram:notification-sound')), 'off');
+  await chromePage.getByRole('button', { name: 'Enable notification sounds' }).click();
+  assert.equal(await chromePage.evaluate(() => localStorage.getItem('jengram:notification-sound')), 'on');
+  await chromePage.setViewportSize({ width: 1440, height: 1000 });
+  const desktopWidth = await chromePage.evaluate(() => ({ width: innerWidth, documentWidth: document.documentElement.scrollWidth }));
+  assert.equal(desktopWidth.documentWidth, desktopWidth.width, 'desktop layout should not overflow horizontally');
+
   console.log(JSON.stringify({
     result: 'PASS',
     browsers: ['Google Chrome', 'Microsoft Edge'],
     users: people.map(({ username }) => username),
-    checks: ['independent account registration', 'one-to-one conversation creation', 'Chrome-to-Edge realtime message', 'Edge-to-Chrome realtime reply'],
+    checks: ['independent account registration', 'friend discovery in Explore', 'following a discovered friend', 'notification sound generated for a realtime follow event', 'one-to-one conversation creation', 'Chrome-to-Edge realtime message', 'Edge-to-Chrome realtime reply', 'five curated feed items and four loaded photos', 'mobile feed and navigation at 390px without horizontal overflow', 'notification sound preference persists on mobile', 'desktop layout without horizontal overflow'],
+    mobileFeed,
   }, null, 2));
 } finally {
   await Promise.all([chrome.close(), edge.close()]);

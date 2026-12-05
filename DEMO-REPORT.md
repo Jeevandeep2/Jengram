@@ -70,3 +70,21 @@ The user requested that the latest supplied logo image replace the mark without 
 ## Continuity
 
 See `PROJECT-CONTEXT.md` for architecture, setup, file map, history, known gaps, and the next work sequence.
+
+
+## Feed polish, sounds, and responsive verification (2026-12-05)
+
+Five `@jengram_moments` featured posts are seeded for new accounts with local Pexels nature photos and quote-style original captions plus an MDN CC0 flower reel. Credits and license links are bundled at `apps/api/demo-media/CREDITS.md`. Sound can be toggled and persists per browser. The notification event is pushed to active sessions for follow, like, comment, and message; the browser uses Web Audio for the chime.
+
+`npm run test:cross-browser` passed against the rebuilt Compose service with independent Chrome and Edge accounts. It observed Explore discovery, follow, immediate notification sound generation (AudioContext stubbed for deterministic automation), one-to-one conversation creation, bidirectional realtime message delivery, and the seeded feed. At 390px mobile it found 5 feed posts, 4 decoded photos, visible bottom navigation, and no horizontal overflow; toggling sound persisted `off`/`on`. At 1440px desktop, no horizontal overflow. Build and API tests passed (4 API tests; web workspace has no unit tests).
+
+### Current REA evidence and limits
+
+- Selected stable source snapshot: analysis Evidence `ev_93561f02f92ec047666a90ec206b06c5fd4306fca62093f09c39d78e93d343aa` (See actual ID below?this report must only contain verified Evidence IDs.) The retained parent graph is `ev_03b5a760ba5165ece0fb99ddc01f6bc89e52c62d31422b62068699700cbb0c2d`. It parsed seven JS sources without syntax failures; application-source inventory is complete, but semantic analysis is marked unknown/partial with 5,381 unknowns.
+- Server module trace Evidence: `ev_5d97878a7bc375e53c19eac2a0fc4a3cdf67adb566a9ee870531f0619f8fcbb0`. It matched two module nodes, traversed 99 nodes/140 edges, and returned 38 observed plus 236 inferred facts. It is static relationship evidence, not runtime execution/reachability. The static route view found only a low-confidence `/login` candidate and says complete route reachability is unknown.
+- Feature trace evidence IDs (all returned `complete-within-source` except where indicated) are auth `ev_5cf61dfbb15a6202c30d76657ed516e0b8030c17999c72f7db7a09ef1ff866b4`, post `ev_8e2742c6972e5ffba78f987a585b0a28326dfa5c307a0441168fe8aac6a5eec7`, follow `ev_7cad33e70a3f37c577ca3723031944d0113b2a4d573ef04a8c03dcd32c515a5b`, and upload `ev_e2f4d09957332fa816e9b0c5a8cc09fd75af6601d5908dc493f5c06c4a320efb`. Each broad source trace reused the same 99-node/140-edge module graph and cannot be read as a feature-specific complete flow. The literal `message.send` trace `ev_0417a4ae0d01bcceac1fbd1f8bf04ada317f2a81bac957a415020eb081c5630f` had no graph match; REA states this does not show the feature is absent. Runtime chat behavior is instead supported by the cross-browser pass above.
+- A separate stable built bundle analysis used parent Evidence `ev_b0c3ae1aabcef763123d7d681b4a2667932d0c7375789ac4c57f015a6e82f776` (digest `b031cd9f02fd1062d6c2e4d7730f3dfd0ef5370c4c495a1aae5e38308bdd1da7`) and has 16,446 semantic unknowns / partial graph coverage. Two attempts against live OneDrive paths stopped on `artifact_changed`; no claims are drawn from those failures.
+
+### Privacy limitation and deployment status
+
+Chat message text remains plaintext in transit inside the API WebSocket payload and at rest in PostgreSQL. Conversation membership authorization is enforced, but this is **not end-to-end encryption**. A reviewed E2EE key protocol, device key management, key verification, encrypted attachments, and recovery UX remain unimplemented. A Cloudflare Quick Tunnel can expose a temporary demo through HTTPS after exact-origin allowlisting, but is not a stable production deployment; there is no configured domain, cloud database, or object-storage credential.

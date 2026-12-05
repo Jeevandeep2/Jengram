@@ -1,4 +1,4 @@
-# Jengram
+﻿# Jengram
 
 Jengram is an original, full-stack social app for sharing photo and video posts, following people, browsing an explore feed, posting 24-hour stories, and chatting privately in real time. It uses its own name, mark, interface, and implementation.
 
@@ -14,7 +14,7 @@ Requirements: Node.js 24+, npm 10+, and Docker Desktop (or a PostgreSQL 17 serve
 
 The API creates the database tables on startup. Local uploads are stored under `apps/api/storage/files`; that directory is ignored by Git. Docker keeps database and media data in named volumes.
 
-Create two accounts in separate browser profiles to try follows, posts, comments, likes, and direct messages. Use the search box in Messages to open a conversation. A development-only starter image is not bundled; upload your own images or videos.
+Create two accounts in separate browser profiles to try follows, posts, comments, likes, and direct messages. Use the search box in Messages to open a conversation. New accounts receive five clearly labeled featured demo posts from `@jengram_moments`, including credited Pexels nature photography, original quote captions, and an MDN sample reel. The media is bundled locally; upload your own photos and videos from Create.
 
 To verify live chat across separate browser products, use three PowerShell terminals with PostgreSQL running:
 
@@ -40,12 +40,12 @@ The Compose stack serves the web app and API through one origin, with PostgreSQL
 
 ```sh
 cp .env.example .env
-# Set DOCKER_WEB_ORIGIN to the public HTTPS site, use a strong POSTGRES_PASSWORD,
+# Set DOCKER_WEB_ORIGINS to the public HTTPS site (and localhost if you want both), use a strong POSTGRES_PASSWORD,
 # and configure production database/storage values before exposing the service.
 docker compose up --build -d
 ```
 
-Open <http://localhost:8080>. `DOCKER_WEB_ORIGIN` controls API origin checks for the container stack; `WEB_ORIGIN` is used by the local development server. For a public deployment, put this service behind an HTTPS reverse proxy, set `NODE_ENV=production` and `COOKIE_SECURE=true`, use a strong unique `POSTGRES_PASSWORD`, and provide production secrets outside source control. Keep the web app and API on the same site so the HttpOnly session cookie works with browser SameSite protections. Configure the proxy to forward WebSocket upgrades. PostgreSQL is bound to localhost only.
+Open <http://localhost:8080>. For a short-lived laptop demo, `cloudflared tunnel --url http://localhost:8080` creates an HTTPS URL; add that exact URL to `DOCKER_WEB_ORIGINS` (comma-separated with localhost if needed) and recreate the API. The URL expires when the tunnel stops and is not a permanent deployment. `DOCKER_WEB_ORIGINS` is a comma-separated allowlist used by API, CORS, and WebSocket origin checks for the container stack; `WEB_ORIGIN` is used by the local development server. Compose enables Secure session cookies by default (`COOKIE_SECURE=true`). For a public deployment, put this service behind an HTTPS reverse proxy, set `NODE_ENV=production` and `COOKIE_SECURE=true`, use a strong unique `POSTGRES_PASSWORD`, and provide production secrets outside source control. Do not use the local database password defaults on an internet-facing host. Keep the web app and API on the same site so the HttpOnly session cookie works with browser SameSite protections. Configure the proxy to forward WebSocket upgrades. PostgreSQL is bound to localhost only.
 
 For cloud media, set `STORAGE_DRIVER=s3`, `S3_REGION`, `S3_BUCKET`, `S3_PRIVATE_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, and `S3_PUBLIC_URL`; `S3_ENDPOINT` is optional for S3-compatible services. The public bucket should permit public object reads for posts, avatars, and stories. The private bucket must deny anonymous reads; Jengram issues short-lived signed viewing URLs after checking conversation membership. Set bucket CORS to the exact web origin and allow `PUT`, `GET`, and `HEAD`. Keep the API credentials server-side.
 
@@ -66,7 +66,7 @@ docker compose up --build -d  # Deployable one-origin stack
 
 - Passwords use per-user scrypt hashes. Sessions are random opaque tokens stored as SHA-256 digests and sent only in HttpOnly, SameSite cookies.
 - State-changing API requests validate browser Origin. Login and registration default to 10 attempts per 15 minutes and 8 registrations per hour; `AUTH_LOGIN_RATE_LIMIT_MAX` and `AUTH_REGISTER_RATE_LIMIT_MAX` let operators tune those caps. Database calls are parameterized.
-- Conversation history and message attachments are available only to conversation members. Message files use private storage; local media reads check membership, and S3 reads use short-lived signed URLs.
+- Conversation history and message attachments are available only to conversation members. Message files use private storage; local media reads check membership, and S3 reads use short-lived signed URLs. **Chat message text is not end-to-end encrypted yet**: the API/database can read message bodies. Do not treat it as confidential; a reviewed E2EE protocol and encrypted attachment flow remain required before private production use.
 - Posts, avatars, and stories are public social content. Stories expire from feed queries after 24 hours.
 - The current application is a single API instance. WebSocket delivery is in-process; a multi-replica deployment needs a shared pub/sub adapter such as Redis before scaling API replicas.
 - Public deployment still needs a domain/HTTPS proxy and a production database plus cloud object-storage account and credentials. Local development uses PostgreSQL and durable local media, so no external account is needed to run the app.

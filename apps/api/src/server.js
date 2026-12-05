@@ -9,16 +9,16 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { authenticate, cookieName, cookieOptions, createSessionToken, hashPassword, hashToken, requireSameOrigin, sessionExpiry, verifyPassword } from './auth.js';
-import { assertOwnedMedia, assertUploadedMedia, presignUpload, privateMediaUrl, mediaUrl, readLocalMedia, saveLocalUpload, useS3 } from './storage.js';
+import { assertOwnedMedia, assertUploadedMedia, presignUpload, privateMediaUrl, mediaUrl, readLocalMedia, saveLocalUpload, ensureCuratedMedia, useS3 } from './storage.js';
 
 const { Pool } = pg;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 15, idleTimeoutMillis: 30000 });
 const app = Fastify({ logger: true, bodyLimit: 1024 * 1024, trustProxy: process.env.TRUST_PROXY === 'true' });
 const socketsByUser = new Map();
-const webOrigin = process.env.WEB_ORIGIN || 'http://localhost:5173';
+const webOrigins = new Set((process.env.WEB_ORIGIN || 'http://localhost:5173').split(',').map(origin => origin.trim()).filter(Boolean));
 
 await app.register(cookie);
-await app.register(cors, { origin: webOrigin, credentials: true });
+await app.register(cors, { origin: (origin, callback) => callback(null, !origin || webOrigins.has(origin)), credentials: true });
 await app.register(rateLimit, { max: Number(process.env.API_RATE_LIMIT_MAX || 240), timeWindow: '1 minute' });
 app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
 await app.register(websocket, { options: { maxPayload: 65536 } });
@@ -156,12 +156,17 @@ app.get('/api/suggestions', auth, async request => {
 app.post('/api/follows/:userId', stateful, async (request, reply) => {
   if (request.params.userId === request.user.id) return reply.code(400).send({ error: 'You cannot follow yourself.' });
   const client = await pool.connect();
+  let notification;
   try {
     await client.query('BEGIN');
     const inserted = await client.query('INSERT INTO follows(follower_id,followee_id) SELECT $1,id FROM users WHERE id=$2 ON CONFLICT DO NOTHING RETURNING followee_id', [request.user.id, request.params.userId]);
     if (!inserted.rowCount) { const exists = await client.query('SELECT 1 FROM users WHERE id=$1', [request.params.userId]); if (!exists.rowCount) { await client.query('ROLLBACK'); return reply.code(404).send({ error: 'Account not found.' }); } }
-    if (inserted.rowCount) await client.query('INSERT INTO notifications(recipient_id,actor_id,kind) VALUES ($1,$2,\'follow\')', [request.params.userId, request.user.id]);
+    if (inserted.rowCount) {
+      const result = await client.query('INSERT INTO notifications(recipient_id,actor_id,kind) VALUES ($1,$2,\'follow\') RETURNING id,kind,created_at AS "createdAt"', [request.params.userId, request.user.id]);
+      notification = result.rows[0];
+    }
     await client.query('COMMIT');
+    if (notification) sendToUser(request.params.userId, { type: 'notification.new', notification });
     return { following: true };
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 });
@@ -174,7 +179,7 @@ app.delete('/api/follows/:userId', stateful, async request => {
 app.get('/api/feed', auth, async request => {
   const limit = Math.min(Math.max(Number(request.query.limit) || 20, 1), 40);
   const before = request.query.before ? new Date(request.query.before) : null;
-  const { rows } = await pool.query(`${postSelect} WHERE (p.user_id=$2 OR p.user_id IN (SELECT followee_id FROM follows WHERE follower_id=$2)) AND ($3::timestamptz IS NULL OR p.created_at<$3) ORDER BY p.created_at DESC LIMIT $4`, [request.user.id, request.user.id, before, limit]);
+  const { rows } = await pool.query(`${postSelect} WHERE (p.user_id=$2 OR p.user_id IN (SELECT followee_id FROM follows WHERE follower_id=$2) OR p.user_id IN (SELECT id FROM users WHERE username='jengram_moments')) AND ($3::timestamptz IS NULL OR p.created_at<$3) ORDER BY p.created_at DESC LIMIT $4`, [request.user.id, request.user.id, before, limit]);
   return { posts: rows.map(shapePost), next: rows.length === limit ? rows.at(-1).createdAt : null };
 });
 
@@ -204,6 +209,7 @@ app.delete('/api/posts/:postId', stateful, async (request, reply) => {
 
 app.post('/api/posts/:postId/like', stateful, async (request, reply) => {
   const client = await pool.connect();
+  let notification;
   try {
     await client.query('BEGIN');
     const post = await client.query('SELECT user_id FROM posts WHERE id=$1', [request.params.postId]);
@@ -212,9 +218,13 @@ app.post('/api/posts/:postId/like', stateful, async (request, reply) => {
     const liked = !existing.rowCount;
     if (liked) {
       await client.query('INSERT INTO likes(user_id,post_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [request.user.id, request.params.postId]);
-      if (post.rows[0].user_id !== request.user.id) await client.query('INSERT INTO notifications(recipient_id,actor_id,kind,post_id) VALUES($1,$2,\'like\',$3)', [post.rows[0].user_id, request.user.id, request.params.postId]);
+      if (post.rows[0].user_id !== request.user.id) {
+        const result = await client.query('INSERT INTO notifications(recipient_id,actor_id,kind,post_id) VALUES($1,$2,\'like\',$3) RETURNING id,kind,created_at AS "createdAt",post_id AS "postId"', [post.rows[0].user_id, request.user.id, request.params.postId]);
+        notification = result.rows[0];
+      }
     }
     await client.query('COMMIT');
+    if (notification) sendToUser(post.rows[0].user_id, { type: 'notification.new', notification });
     const count = await pool.query('SELECT count(*)::int AS count FROM likes WHERE post_id=$1', [request.params.postId]);
     return { liked, likeCount: count.rows[0].count };
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
@@ -231,13 +241,18 @@ app.post('/api/posts/:postId/comments', stateful, async (request, reply) => {
   const body = typeof request.body?.body === 'string' ? request.body.body.trim() : '';
   if (!body || body.length > 1000) return reply.code(400).send({ error: 'A comment must be 1–1000 characters.' });
   const client = await pool.connect();
+  let notification;
   try {
     await client.query('BEGIN');
     const post = await client.query('SELECT user_id FROM posts WHERE id=$1', [request.params.postId]);
     if (!post.rowCount) { await client.query('ROLLBACK'); return reply.code(404).send({ error: 'Post not found.' }); }
     const { rows } = await client.query('INSERT INTO comments(user_id,post_id,body) VALUES($1,$2,$3) RETURNING id,body,created_at AS "createdAt"', [request.user.id, request.params.postId, body]);
-    if (post.rows[0].user_id !== request.user.id) await client.query('INSERT INTO notifications(recipient_id,actor_id,kind,post_id) VALUES($1,$2,\'comment\',$3)', [post.rows[0].user_id, request.user.id, request.params.postId]);
+    if (post.rows[0].user_id !== request.user.id) {
+      const result = await client.query('INSERT INTO notifications(recipient_id,actor_id,kind,post_id) VALUES($1,$2,\'comment\',$3) RETURNING id,kind,created_at AS "createdAt",post_id AS "postId"', [post.rows[0].user_id, request.user.id, request.params.postId]);
+      notification = result.rows[0];
+    }
     await client.query('COMMIT');
+    if (notification) sendToUser(post.rows[0].user_id, { type: 'notification.new', notification });
     return reply.code(201).send({ comment: { ...rows[0], author: request.user } });
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 });
@@ -324,7 +339,7 @@ function sendToUser(userId, data) {
 }
 app.get('/api/realtime', { websocket: true }, async (socket, request) => {
   const token = request.cookies?.[cookieName];
-  if (!token || (request.headers.origin && request.headers.origin !== webOrigin)) return socket.close(1008, 'Unauthorized');
+  if (!token || (request.headers.origin && !webOrigins.has(request.headers.origin))) return socket.close(1008, 'Unauthorized');
   const { rows } = await pool.query('SELECT user_id AS "userId" FROM sessions WHERE token_hash=$1 AND expires_at>now()', [hashToken(token)]);
   if (!rows.length) return socket.close(1008, 'Session expired');
   const userId = rows[0].userId;
@@ -344,7 +359,10 @@ app.get('/api/realtime', { websocket: true }, async (socket, request) => {
       const event = { type: 'message.new', conversationId: message.conversationId, message: { ...saved.rows[0], mediaUrl: mediaKey ? await privateMediaUrl(mediaKey) : null, senderId: userId } };
       for (const member of members.rows) {
         sendToUser(member.user_id, event);
-        if (member.user_id !== userId) await pool.query('INSERT INTO notifications(recipient_id,actor_id,kind) VALUES($1,$2,\'message\')', [member.user_id, userId]);
+        if (member.user_id !== userId) {
+          const notification = await pool.query('INSERT INTO notifications(recipient_id,actor_id,kind) VALUES($1,$2,\'message\') RETURNING id,kind,created_at AS "createdAt"', [member.user_id, userId]);
+          sendToUser(member.user_id, { type: 'notification.new', notification: notification.rows[0] });
+        }
       }
     } catch (error) { app.log.error(error); if (socket.readyState === 1) socket.send(JSON.stringify({ type: 'error', error: 'Message could not be sent.' })); }
   });
@@ -352,5 +370,27 @@ app.get('/api/realtime', { websocket: true }, async (socket, request) => {
 
 app.addHook('onClose', async () => { for (const sockets of socketsByUser.values()) for (const socket of sockets) socket.close(1001, 'Server shutting down'); await pool.end(); });
 const here = dirname(fileURLToPath(import.meta.url));
+async function seedCuratedFeed() {
+  const demoId = '00000000-0000-4000-8000-000000000001';
+  const result = await pool.query(`INSERT INTO users(id,email,username,display_name,bio,password_hash)
+    VALUES($1,'moments@jengram.local','jengram_moments','Jengram moments','A handful of little things worth noticing. Featured photography from Pexels; reel from MDN CC0.','disabled$seeded-account')
+    ON CONFLICT DO NOTHING RETURNING id`, [demoId]);
+  const account = result.rowCount ? result.rows[0] : (await pool.query('SELECT id FROM users WHERE id=$1 AND username=$2', [demoId, 'jengram_moments'])).rows[0];
+  if (!account) { app.log.warn('Curated feed skipped because @jengram_moments is already reserved.'); return; }
+  const samples = [
+    ['alpine-dawn.jpg','image','Some mornings remind you that the world is still full of new beginnings. Photo: Simon Berger / Pexels.','image/jpeg'],
+    ['golden-hour.jpg','image','Take the long way home when the sky looks like this. Photo: Eric Goverde / Pexels.','image/jpeg'],
+    ['wildflower-reel.mp4','video','A tiny pause for your feed 🌼 Reel: MDN CC0 flower sample.','video/mp4'],
+    ['mountain-lake.jpg','image','“The quiet moments are part of the story, too.” Photo: Quang Nguyen Vinh / Pexels.','image/jpeg'],
+    ['morning-trail.jpg','image','A little fresh air, a slower pace, and nowhere else to be. Photo: Ferhan / Pexels.','image/jpeg'],
+  ];
+  for (const [file, type, caption, mime] of samples) {
+    const mediaKey = `demo/jengram_moments/${file}`;
+    const bytes = await readFile(join(here, '../demo-media', file));
+    await ensureCuratedMedia(mediaKey, mime, bytes);
+    await pool.query('INSERT INTO posts(user_id,media_key,media_type,caption) SELECT $1,$2,$3,$4 WHERE NOT EXISTS (SELECT 1 FROM posts WHERE user_id=$1 AND media_key=$2)', [account.id, mediaKey, type, caption]);
+  }
+}
 await pool.query(await readFile(join(here, '../sql/schema.sql'), 'utf8'));
+await seedCuratedFeed();
 await app.listen({ port: Number(process.env.PORT || 4000), host: '0.0.0.0' });
