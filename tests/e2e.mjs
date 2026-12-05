@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 import { randomUUID } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 
 const origin = process.env.E2E_ORIGIN || 'http://localhost:5173';
 const chromePath = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -14,9 +14,9 @@ const second = await b.newPage();
 const third = await c.newPage();
 const fourth = await d.newPage();
 const tag = randomUUID().replaceAll('-', '').slice(0, 8);
-const alice = { name: 'Maya Demo', username: 'demo_maya', email: 'maya.demo@example.test', password: 'Jengram-demo-2026!' };
-const noah = { name: 'Noah Demo', username: 'demo_noah', email: 'noah.demo@example.test', password: 'Jengram-demo-2026!' };
-const png = { name: 'moment.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jV9sAAAAASUVORK5CYII=', 'base64') };
+const alice = { name: 'Maya Demo', username: `demo_maya_${tag}`, email: `maya.demo.${tag}@example.test`, password: 'Jengram-demo-2026!' };
+const noah = { name: 'Noah Demo', username: `demo_noah_${tag}`, email: `noah.demo.${tag}@example.test`, password: 'Jengram-demo-2026!' };
+const png = { name: 'moment.jpg', mimeType: 'image/jpeg', buffer: await readFile(new URL('../apps/api/demo-media/alpine-dawn.jpg', import.meta.url)) };
 const results = [];
 let succeeded = false;
 function record(label) { results.push(`PASS ${label}`); console.log(`PASS ${label}`); }
@@ -151,7 +151,7 @@ try {
   await second.getByRole('heading', { name: 'Good to see you, Noah' }).waitFor();
   record('account B logout and login with persistent account credentials');
 
-  const iris = { name: 'Iris Demo', username: 'demo_iris', email: 'iris.demo@example.test', password: 'Jengram-demo-2026!' };
+  const iris = { name: 'Iris Demo', username: `demo_iris_${tag}`, email: `iris.demo.${tag}@example.test`, password: 'Jengram-demo-2026!' };
   await loginOrRegister(third, iris);
   const forbiddenHistory = await c.request.get(`${origin}/api/conversations/${conversationId}/messages`);
   const forbiddenImage = await c.request.get(new URL(privateImageUrl, origin).toString());

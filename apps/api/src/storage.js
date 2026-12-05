@@ -22,8 +22,8 @@ const privateS3 = new S3Client({
   credentials: env.S3_ACCESS_KEY ? { accessKeyId: env.S3_ACCESS_KEY, secretAccessKey: env.S3_SECRET_KEY } : undefined,
 });
 
-const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'video/mp4', 'video/webm']);
-const extensionTypes = { '.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp','.avif':'image/avif','.mp4':'video/mp4','.webm':'video/webm' };
+const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'video/mp4', 'video/webm', 'application/octet-stream']);
+const extensionTypes = { '.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp','.avif':'image/avif','.mp4':'video/mp4','.webm':'video/webm','.bin':'application/octet-stream' };
 export const publicMediaUrl = key => `${(env.S3_PUBLIC_URL || '').replace(/\/$/, '')}/${key.split('/').map(encodeURIComponent).join('/')}`;
 export const mediaUrl = key => useS3 ? publicMediaUrl(key) : `/media/${key.split('/').map(encodeURIComponent).join('/')}`;
 function localFile(key) {
@@ -34,12 +34,12 @@ function localFile(key) {
 }
 
 export async function presignUpload(userId, { contentType, purpose, size }) {
-  if (!allowedTypes.has(contentType)) throw Object.assign(new Error('Use a JPG, PNG, WebP, AVIF, MP4, or WebM file.'), { statusCode: 400 });
+  if (!allowedTypes.has(contentType) || (contentType === 'application/octet-stream' && purpose !== 'message')) throw Object.assign(new Error('Use a JPG, PNG, WebP, AVIF, MP4, or WebM file.'), { statusCode: 400 });
   if (purpose === 'avatar' && !contentType.startsWith('image/')) throw Object.assign(new Error('Profile pictures must be images.'), { statusCode: 400 });
   if (purpose === 'story' && !contentType.startsWith('image/')) throw Object.assign(new Error('Stories must be images.'), { statusCode: 400 });
   const maxBytes = purpose === 'avatar' ? 8_000_000 : purpose === 'message' ? 15_000_000 : 50_000_000;
   if (!Number.isSafeInteger(size) || size < 1 || size > maxBytes) throw Object.assign(new Error(`Choose a file under ${Math.round(maxBytes / 1_000_000)} MB.`), { statusCode: 400 });
-  const extension = contentType.split('/')[1].replace('jpeg', 'jpg');
+  const extension = contentType === 'application/octet-stream' ? 'bin' : contentType.split('/')[1].replace('jpeg', 'jpg');
   const key = `users/${userId}/${purpose}/${randomUUID()}.${extension}`;
   if (!useS3) return { key, uploadUrl: `/api/uploads/local?key=${encodeURIComponent(key)}&contentType=${encodeURIComponent(contentType)}`, mediaUrl: mediaUrl(key), mode: 'local', requiredHeaders: { 'Content-Type': 'application/octet-stream' } };
   const client = purpose === 'message' ? privateS3 : s3;
@@ -58,13 +58,13 @@ export async function assertUploadedMedia(userId, key, purpose, maxBytes) {
   const expectedPurpose = purpose === 'post' ? ['post'] : [purpose];
   if (typeof key !== 'string' || !expectedPurpose.some(value => key.startsWith(`users/${userId}/${value}/`))) throw Object.assign(new Error('That media upload does not belong to your account.'), { statusCode: 400 });
   const isPrivate = purpose === 'message';
-  const imageOnly = purpose === 'message' || purpose === 'avatar' || purpose === 'story';
+  const imageOnly = purpose === 'avatar' || purpose === 'story';
   if (!useS3) {
     try {
       const info = await stat(localFile(key));
       if (!info.isFile() || !info.size || info.size > maxBytes) throw Object.assign(new Error('The uploaded file is too large.'), { statusCode: 400 });
       const contentType = extensionTypes[extname(key).toLowerCase()];
-      if (!contentType || (imageOnly && !contentType.startsWith('image/'))) throw Object.assign(new Error('This media type is not allowed for that upload.'), { statusCode: 400 });
+      if (!contentType || (imageOnly && !contentType.startsWith('image/')) || (purpose === 'message' && !contentType.startsWith('image/') && contentType !== 'application/octet-stream')) throw Object.assign(new Error('This media type is not allowed for that upload.'), { statusCode: 400 });
       return { ContentLength: info.size, ContentType: contentType };
     } catch (error) {
       if (error.statusCode) throw error;
@@ -76,7 +76,7 @@ export async function assertUploadedMedia(userId, key, purpose, maxBytes) {
   try {
     const result = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
     if (!result.ContentLength || result.ContentLength > maxBytes) throw Object.assign(new Error('The uploaded file is too large.'), { statusCode: 400 });
-    if (imageOnly && result.ContentType && !result.ContentType.startsWith('image/')) throw Object.assign(new Error('This media type is not allowed for that upload.'), { statusCode: 400 });
+    if ((imageOnly && result.ContentType && !result.ContentType.startsWith('image/')) || (purpose === 'message' && result.ContentType && !result.ContentType.startsWith('image/') && result.ContentType !== 'application/octet-stream')) throw Object.assign(new Error('This media type is not allowed for that upload.'), { statusCode: 400 });
     return result;
   } catch (error) {
     if (error.statusCode) throw error;
@@ -90,7 +90,7 @@ export async function privateMediaUrl(key) {
 }
 
 export async function saveLocalUpload(key, contentType, body) {
-  const allowed = new Set(['image/jpeg','image/png','image/webp','image/avif','video/mp4','video/webm']);
+  const allowed = new Set(['image/jpeg','image/png','image/webp','image/avif','video/mp4','video/webm','application/octet-stream']);
   if (!allowed.has(contentType)) throw Object.assign(new Error('Unsupported media type.'), { statusCode: 415 });
   if (extensionTypes[extname(key).toLowerCase()] !== contentType) throw Object.assign(new Error('The file type does not match its upload.'), { statusCode: 415 });
   const destination = localFile(key);

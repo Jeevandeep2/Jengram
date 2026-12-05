@@ -41,13 +41,13 @@ async function createSession(userId, reply) {
   reply.setCookie(cookieName, token, cookieOptions());
 }
 
-const postSelect = `SELECT p.id, p.user_id AS "userId", p.media_key AS "mediaKey", p.media_type AS "mediaType", p.caption,
+const postSelect = `SELECT p.id, p.user_id AS "userId", p.media_key AS "mediaKey", p.poster_key AS "posterKey", p.media_type AS "mediaType", p.caption,
   p.created_at AS "createdAt", u.username, u.display_name AS "displayName", u.avatar_key AS "avatarKey",
   (SELECT count(*)::int FROM likes l WHERE l.post_id=p.id) AS "likeCount",
   (SELECT count(*)::int FROM comments c WHERE c.post_id=p.id) AS "commentCount",
   EXISTS(SELECT 1 FROM likes l WHERE l.post_id=p.id AND l.user_id=$1) AS "likedByMe"
   FROM posts p JOIN users u ON u.id=p.user_id`;
-const shapePost = row => ({ ...row, mediaUrl: mediaUrl(row.mediaKey), author: { id: row.userId, username: row.username, displayName: row.displayName, avatarUrl: row.avatarKey ? mediaUrl(row.avatarKey) : null } });
+const shapePost = row => ({ ...row, mediaUrl: mediaUrl(row.mediaKey), posterUrl: row.posterKey ? mediaUrl(row.posterKey) : null, author: { id: row.userId, username: row.username, displayName: row.displayName, avatarUrl: row.avatarKey ? mediaUrl(row.avatarKey) : null } });
 
 app.get('/health', async (_request, reply) => {
   await pool.query('SELECT 1');
@@ -103,7 +103,7 @@ app.put('/api/uploads/local', { ...stateful, bodyLimit: 50_000_000 }, async (req
   if (!['avatar','post','story','message'].includes(purpose)) return reply.code(400).send({ error: 'Invalid upload purpose.' });
   const maxBytes = purpose === 'avatar' ? 8_000_000 : purpose === 'message' ? 15_000_000 : 50_000_000;
   if (!Buffer.isBuffer(request.body) || request.body.length < 1 || request.body.length > maxBytes) return reply.code(413).send({ error: `Choose a file under ${Math.round(maxBytes / 1_000_000)} MB.` });
-  if (purpose === 'message' && !contentType.startsWith('image/')) return reply.code(415).send({ error: 'Message attachments must be images.' });
+  if (purpose === 'message' && !contentType.startsWith('image/') && contentType !== 'application/octet-stream') return reply.code(415).send({ error: 'Message attachments must be images.' });
   await saveLocalUpload(key, contentType, request.body);
   return reply.code(201).send({ ok: true });
 });
@@ -283,13 +283,13 @@ app.post('/api/notifications/read', stateful, async request => {
 
 app.get('/api/conversations', auth, async request => {
   const { rows } = await pool.query(`SELECT c.id,c.created_at AS "createdAt",peer.id AS "peerId",peer.username,peer.display_name AS "displayName",peer.avatar_key AS "avatarKey",
-    last.body AS "lastMessage",last.created_at AS "lastMessageAt",last.media_key AS "lastMediaKey"
+    last.body AS "lastMessage",last.encrypted_body AS "encryptedBody",last.created_at AS "lastMessageAt",last.media_key AS "lastMediaKey"
     FROM conversations c JOIN conversation_members mine ON mine.conversation_id=c.id AND mine.user_id=$1
     JOIN conversation_members other ON other.conversation_id=c.id AND other.user_id<>$1
     JOIN users peer ON peer.id=other.user_id
-    LEFT JOIN LATERAL (SELECT body,created_at,media_key FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) last ON true
+    LEFT JOIN LATERAL (SELECT body,encrypted_body,created_at,media_key FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) last ON true
     ORDER BY COALESCE(last.created_at,c.created_at) DESC`, [request.user.id]);
-  return { conversations: rows.map(row => ({ id: row.id, createdAt: row.createdAt, peer: publicUser({ ...row, id: row.peerId }), lastMessage: row.lastMessage, lastMessageAt: row.lastMessageAt, hasMedia: Boolean(row.lastMediaKey) })) };
+  return { conversations: rows.map(row => ({ id: row.id, createdAt: row.createdAt, peer: publicUser({ ...row, id: row.peerId }), lastMessage: row.encryptedBody ? '🔒 Encrypted message' : row.lastMessage, lastMessageAt: row.lastMessageAt, hasMedia: Boolean(row.lastMediaKey) })) };
 });
 
 app.post('/api/conversations', stateful, async (request, reply) => {
@@ -316,11 +316,27 @@ async function assertConversationMember(userId, conversationId) {
   const result = await pool.query('SELECT 1 FROM conversation_members WHERE user_id=$1 AND conversation_id=$2', [userId, conversationId]);
   return Boolean(result.rowCount);
 }
+app.put('/api/messages/keys', stateful, async (request, reply) => {
+  const key = request.body?.publicKey;
+  const fingerprint = request.body?.fingerprint;
+  if (key?.kty !== 'EC' || key?.crv !== 'P-256' || typeof key.x !== 'string' || typeof key.y !== 'string' || typeof fingerprint !== 'string' || !/^(?:[a-f0-9]{4} ?){15}[a-f0-9]{4}$/i.test(fingerprint)) return reply.code(400).send({ error: 'Invalid messaging public key.' });
+  const result = await pool.query(`INSERT INTO message_keys(user_id,public_key,fingerprint) VALUES($1,$2,$3)
+    ON CONFLICT(user_id) DO UPDATE SET updated_at=now() WHERE message_keys.fingerprint=EXCLUDED.fingerprint
+    RETURNING fingerprint`, [request.user.id, key, fingerprint]);
+  if (!result.rowCount) return reply.code(409).send({ error: 'This account already has a messaging key on another device. Multi-device key recovery is not configured.' });
+  return { fingerprint: result.rows[0].fingerprint };
+});
+app.get('/api/conversations/:conversationId/keys', auth, async (request, reply) => {
+  if (!(await assertConversationMember(request.user.id, request.params.conversationId))) return reply.code(404).send({ error: 'Conversation not found.' });
+  const { rows } = await pool.query(`SELECT cm.user_id AS "userId",k.public_key AS "publicKey",k.fingerprint
+    FROM conversation_members cm LEFT JOIN message_keys k ON k.user_id=cm.user_id WHERE cm.conversation_id=$1`, [request.params.conversationId]);
+  return { keys: rows };
+});
 app.get('/api/conversations/:conversationId/messages', auth, async (request, reply) => {
   if (!(await assertConversationMember(request.user.id, request.params.conversationId))) return reply.code(404).send({ error: 'Conversation not found.' });
   const before = request.query.before ? new Date(request.query.before) : null;
-  const { rows } = await pool.query(`SELECT m.id,m.body,m.media_key AS "mediaKey",m.created_at AS "createdAt",u.id AS "userId",u.username FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=$1 AND ($2::timestamptz IS NULL OR m.created_at<$2) ORDER BY m.created_at DESC LIMIT 60`, [request.params.conversationId, before]);
-  const shaped = await Promise.all(rows.reverse().map(async row => ({ ...row, mediaUrl: row.mediaKey ? await privateMediaUrl(row.mediaKey) : null, isMine: row.userId === request.user.id })));
+  const { rows } = await pool.query(`SELECT m.id,m.conversation_id AS "conversationId",m.body,m.encrypted_body AS "encryptedBody",m.media_key AS "mediaKey",m.created_at AS "createdAt",u.id AS "userId",u.username FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=$1 AND ($2::timestamptz IS NULL OR m.created_at<$2) ORDER BY m.created_at DESC LIMIT 60`, [request.params.conversationId, before]);
+  const shaped = await Promise.all(rows.reverse().map(async row => ({ ...row, senderId: row.userId, mediaUrl: row.mediaKey ? await privateMediaUrl(row.mediaKey) : null, isMine: row.userId === request.user.id })));
   return { messages: shaped };
 });
 app.get('/api/messages/media', auth, async (request, reply) => {
@@ -350,18 +366,20 @@ app.get('/api/realtime', { websocket: true }, async (socket, request) => {
       const message = JSON.parse(raw.toString());
       if (message.type !== 'message.send' || typeof message.conversationId !== 'string') return;
       if (!(await assertConversationMember(userId, message.conversationId))) return socket.send(JSON.stringify({ type: 'error', error: 'Conversation not found.' }));
-      const body = typeof message.body === 'string' ? message.body.trim() : '';
+      const encryptedBody = message.encryptedBody;
       const mediaKey = typeof message.mediaKey === 'string' ? message.mediaKey : null;
-      if ((!body && !mediaKey) || body.length > 4000) return socket.send(JSON.stringify({ type: 'error', error: 'A message must include text or an image.' }));
+      if (typeof encryptedBody !== 'object' || encryptedBody?.version !== 1 || !encryptedBody.recipients || typeof encryptedBody.recipients !== 'object' || JSON.stringify(encryptedBody).length > 50_000) return socket.send(JSON.stringify({ type: 'error', error: 'Messages must use a supported encrypted format.' }));
+      const members = await pool.query('SELECT user_id AS "userId" FROM conversation_members WHERE conversation_id=$1', [message.conversationId]);
+      if (Object.keys(encryptedBody.recipients).length !== members.rowCount || members.rows.some(member => !encryptedBody.recipients[member.userId])) return socket.send(JSON.stringify({ type: 'error', error: 'The encrypted message must include every conversation member.' }));
       if (mediaKey) await assertUploadedMedia(userId, mediaKey, 'message', 15_000_000);
-      const members = await pool.query('SELECT user_id FROM conversation_members WHERE conversation_id=$1', [message.conversationId]);
-      const saved = await pool.query('INSERT INTO messages(conversation_id,sender_id,body,media_key) VALUES($1,$2,$3,$4) RETURNING id,body,media_key AS "mediaKey",created_at AS "createdAt"', [message.conversationId, userId, body, mediaKey]);
-      const event = { type: 'message.new', conversationId: message.conversationId, message: { ...saved.rows[0], mediaUrl: mediaKey ? await privateMediaUrl(mediaKey) : null, senderId: userId } };
+      if (!mediaKey && !JSON.stringify(encryptedBody).length) return;
+      const saved = await pool.query('INSERT INTO messages(conversation_id,sender_id,body,media_key,encrypted_body) VALUES($1,$2,\'\',$3,$4) RETURNING id,body,encrypted_body AS "encryptedBody",media_key AS "mediaKey",created_at AS "createdAt"', [message.conversationId, userId, mediaKey, encryptedBody]);
+      const event = { type: 'message.new', conversationId: message.conversationId, message: { ...saved.rows[0], conversationId: message.conversationId, mediaUrl: mediaKey ? await privateMediaUrl(mediaKey) : null, senderId: userId } };
       for (const member of members.rows) {
-        sendToUser(member.user_id, event);
-        if (member.user_id !== userId) {
-          const notification = await pool.query('INSERT INTO notifications(recipient_id,actor_id,kind) VALUES($1,$2,\'message\') RETURNING id,kind,created_at AS "createdAt"', [member.user_id, userId]);
-          sendToUser(member.user_id, { type: 'notification.new', notification: notification.rows[0] });
+        sendToUser(member.userId, event);
+        if (member.userId !== userId) {
+          const notification = await pool.query('INSERT INTO notifications(recipient_id,actor_id,kind) VALUES($1,$2,\'message\') RETURNING id,kind,created_at AS "createdAt"', [member.userId, userId]);
+          sendToUser(member.userId, { type: 'notification.new', notification: notification.rows[0] });
         }
       }
     } catch (error) { app.log.error(error); if (socket.readyState === 1) socket.send(JSON.stringify({ type: 'error', error: 'Message could not be sent.' })); }
@@ -383,12 +401,17 @@ async function seedCuratedFeed() {
     ['wildflower-reel.mp4','video','A tiny pause for your feed 🌼 Reel: MDN CC0 flower sample.','video/mp4'],
     ['mountain-lake.jpg','image','“The quiet moments are part of the story, too.” Photo: Quang Nguyen Vinh / Pexels.','image/jpeg'],
     ['morning-trail.jpg','image','A little fresh air, a slower pace, and nowhere else to be. Photo: Ferhan / Pexels.','image/jpeg'],
+    ['snowy-mountain-reel.mp4','video','A slower route through the mountains. Reel: Pexels community video.','video/mp4','snowy-mountain-cover.jpg'],
+    ['waterfall-reel.mp4','video','Let the noise of the water fill the quiet. Reel: Pexels community video.','video/mp4','waterfall-cover.jpg'],
+    ['alpine-drive-reel.mp4','video','A road that makes you forget to check the time. Reel: Pexels community video.','video/mp4','alpine-drive-cover.jpg'],
   ];
-  for (const [file, type, caption, mime] of samples) {
+  for (const [file, type, caption, mime, poster] of samples) {
     const mediaKey = `demo/jengram_moments/${file}`;
     const bytes = await readFile(join(here, '../demo-media', file));
     await ensureCuratedMedia(mediaKey, mime, bytes);
-    await pool.query('INSERT INTO posts(user_id,media_key,media_type,caption) SELECT $1,$2,$3,$4 WHERE NOT EXISTS (SELECT 1 FROM posts WHERE user_id=$1 AND media_key=$2)', [account.id, mediaKey, type, caption]);
+    const posterKey = poster ? `demo/jengram_moments/${poster}` : null;
+    if (poster) await ensureCuratedMedia(posterKey, 'image/jpeg', await readFile(join(here, '../demo-media', poster)));
+    await pool.query('INSERT INTO posts(user_id,media_key,media_type,caption,poster_key) SELECT $1,$2,$3,$4,$5 WHERE NOT EXISTS (SELECT 1 FROM posts WHERE user_id=$1 AND media_key=$2)', [account.id, mediaKey, type, caption, posterKey]);
   }
 }
 await pool.query(await readFile(join(here, '../sql/schema.sql'), 'utf8'));

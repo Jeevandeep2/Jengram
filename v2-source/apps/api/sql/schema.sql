@@ -29,9 +29,11 @@ CREATE TABLE IF NOT EXISTS posts (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   media_key text NOT NULL,
   media_type text NOT NULL CHECK (media_type IN ('image', 'video')),
+  poster_key text,
   caption text NOT NULL DEFAULT '',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS poster_key text;
 CREATE INDEX IF NOT EXISTS posts_created_idx ON posts(created_at DESC);
 CREATE TABLE IF NOT EXISTS likes (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

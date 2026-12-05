@@ -14,7 +14,7 @@ Requirements: Node.js 24+, npm 10+, and Docker Desktop (or a PostgreSQL 17 serve
 
 The API creates the database tables on startup. Local uploads are stored under `apps/api/storage/files`; that directory is ignored by Git. Docker keeps database and media data in named volumes.
 
-Create two accounts in separate browser profiles to try follows, posts, comments, likes, and direct messages. Use the search box in Messages to open a conversation. New accounts receive five clearly labeled featured demo posts from `@jengram_moments`, including credited Pexels nature photography, original quote captions, and an MDN sample reel. The media is bundled locally; upload your own photos and videos from Create.
+Create two accounts in separate browser profiles to try follows, posts, comments, likes, and direct messages. Use the search box in Messages to open a conversation. New accounts receive eight featured demo posts from `@jengram_moments`: four locally bundled nature photos and four Reels with generated poster frames. Reel previews start muted only while visible in Explore; select a Reel to open its player. Source and license links are in `apps/api/demo-media/CREDITS.md`. Upload your own photos and videos from Create.
 
 To verify live chat across separate browser products, use three PowerShell terminals with PostgreSQL running:
 
@@ -66,10 +66,10 @@ docker compose up --build -d  # Deployable one-origin stack
 
 - Passwords use per-user scrypt hashes. Sessions are random opaque tokens stored as SHA-256 digests and sent only in HttpOnly, SameSite cookies.
 - State-changing API requests validate browser Origin. Login and registration default to 10 attempts per 15 minutes and 8 registrations per hour; `AUTH_LOGIN_RATE_LIMIT_MAX` and `AUTH_REGISTER_RATE_LIMIT_MAX` let operators tune those caps. Database calls are parameterized.
-- Conversation history and message attachments are available only to conversation members. Message files use private storage; local media reads check membership, and S3 reads use short-lived signed URLs. **Chat message text is not end-to-end encrypted yet**: the API/database can read message bodies. Do not treat it as confidential; a reviewed E2EE protocol and encrypted attachment flow remain required before private production use.
+- Conversation history and message attachments are available only to conversation members. Message files use private storage; local media reads check membership, and S3 reads use short-lived signed URLs. New V1 messages use experimental client-side encryption (P-256 ECDH, HKDF-SHA-256, AES-GCM); the API stores an empty plaintext body plus recipient envelopes, and image bytes are encrypted before upload. Existing plaintext messages are not retroactively encrypted. The browser keeps one non-extractable private key per account in IndexedDB and displays public-key fingerprints for out-of-band comparison. This implementation has not had an independent cryptographic audit, lacks multi-device recovery and a ratcheting protocol, and a malicious server can replace the web client or keys. Do not use it for sensitive conversations until it has undergone a security review and stronger key verification/recovery is implemented.
 - Posts, avatars, and stories are public social content. Stories expire from feed queries after 24 hours.
-- The current application is a single API instance. WebSocket delivery is in-process; a multi-replica deployment needs a shared pub/sub adapter such as Redis before scaling API replicas.
-- Public deployment still needs a domain/HTTPS proxy and a production database plus cloud object-storage account and credentials. Local development uses PostgreSQL and durable local media, so no external account is needed to run the app.
+- The current V1 application is a single API instance. WebSocket delivery is in-process; a multi-replica deployment needs a shared pub/sub adapter such as Redis before scaling API replicas. V2 chat encryption has not been ported; V2-only group chat/edit/reaction features do not use the V1 encryption envelope.
+- The exact raster logo previously attached in chat is not present in the repository or local project assets; the current SVG is still the earlier adaptation. Public deployment still needs a domain/HTTPS proxy and a production database plus cloud object-storage account and credentials. Local development uses PostgreSQL and durable local media, so no external account is needed to run the app.
 
 ## Project continuity
 

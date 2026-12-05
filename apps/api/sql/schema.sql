@@ -29,9 +29,11 @@ CREATE TABLE IF NOT EXISTS posts (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   media_key text NOT NULL,
   media_type text NOT NULL CHECK (media_type IN ('image', 'video')),
+  poster_key text,
   caption text NOT NULL DEFAULT '',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS poster_key text;
 CREATE INDEX IF NOT EXISTS posts_created_idx ON posts(created_at DESC);
 CREATE TABLE IF NOT EXISTS likes (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -86,4 +88,14 @@ CREATE TABLE IF NOT EXISTS messages (
   CHECK (length(body) <= 4000),
   CHECK (body <> '' OR media_key IS NOT NULL)
 );
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS encrypted_body jsonb;
+ALTER TABLE messages DROP CONSTRAINT IF EXISTS messages_check;
+ALTER TABLE messages ADD CONSTRAINT messages_check CHECK (length(body) <= 4000 AND (body <> '' OR media_key IS NOT NULL OR encrypted_body IS NOT NULL));
 CREATE INDEX IF NOT EXISTS messages_conversation_idx ON messages(conversation_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS message_keys (
+  user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  public_key jsonb NOT NULL,
+  fingerprint text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);

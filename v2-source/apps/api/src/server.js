@@ -41,13 +41,13 @@ async function createSession(userId, reply) {
   reply.setCookie(cookieName, token, cookieOptions());
 }
 
-const postSelect = `SELECT p.id, p.user_id AS "userId", p.media_key AS "mediaKey", p.media_type AS "mediaType", p.caption,
+const postSelect = `SELECT p.id, p.user_id AS "userId", p.media_key AS "mediaKey", p.poster_key AS "posterKey", p.media_type AS "mediaType", p.caption,
   p.created_at AS "createdAt", u.username, u.display_name AS "displayName", u.avatar_key AS "avatarKey",
   (SELECT count(*)::int FROM likes l WHERE l.post_id=p.id) AS "likeCount",
   (SELECT count(*)::int FROM comments c WHERE c.post_id=p.id) AS "commentCount",
   EXISTS(SELECT 1 FROM likes l WHERE l.post_id=p.id AND l.user_id=$1) AS "likedByMe"
   FROM posts p JOIN users u ON u.id=p.user_id`;
-const shapePost = row => ({ ...row, mediaUrl: mediaUrl(row.mediaKey), author: { id: row.userId, username: row.username, displayName: row.displayName, avatarUrl: row.avatarKey ? mediaUrl(row.avatarKey) : null } });
+const shapePost = row => ({ ...row, mediaUrl: mediaUrl(row.mediaKey), posterUrl: row.posterKey ? mediaUrl(row.posterKey) : null, author: { id: row.userId, username: row.username, displayName: row.displayName, avatarUrl: row.avatarKey ? mediaUrl(row.avatarKey) : null } });
 
 app.get('/health', async (_request, reply) => {
   await pool.query('SELECT 1');
@@ -429,12 +429,17 @@ async function seedCuratedFeed() {
     ['wildflower-reel.mp4','video','A tiny pause for your feed 🌼 Reel: MDN CC0 flower sample.','video/mp4'],
     ['mountain-lake.jpg','image','“The quiet moments are part of the story, too.” Photo: Quang Nguyen Vinh / Pexels.','image/jpeg'],
     ['morning-trail.jpg','image','A little fresh air, a slower pace, and nowhere else to be. Photo: Ferhan / Pexels.','image/jpeg'],
+    ['snowy-mountain-reel.mp4','video','A slower route through the mountains. Reel: Pexels community video.','video/mp4','snowy-mountain-cover.jpg'],
+    ['waterfall-reel.mp4','video','Let the noise of the water fill the quiet. Reel: Pexels community video.','video/mp4','waterfall-cover.jpg'],
+    ['alpine-drive-reel.mp4','video','A road that makes you forget to check the time. Reel: Pexels community video.','video/mp4','alpine-drive-cover.jpg'],
   ];
-  for (const [file, type, caption, mime] of samples) {
+  for (const [file, type, caption, mime, poster] of samples) {
     const mediaKey = `demo/jengram_moments/${file}`;
     const bytes = await readFile(join(here, '../demo-media', file));
     await ensureCuratedMedia(mediaKey, mime, bytes);
-    await pool.query('INSERT INTO posts(user_id,media_key,media_type,caption) SELECT $1,$2,$3,$4 WHERE NOT EXISTS (SELECT 1 FROM posts WHERE user_id=$1 AND media_key=$2)', [account.id, mediaKey, type, caption]);
+    const posterKey = poster ? `demo/jengram_moments/${poster}` : null;
+    if (poster) await ensureCuratedMedia(posterKey, 'image/jpeg', await readFile(join(here, '../demo-media', poster)));
+    await pool.query('INSERT INTO posts(user_id,media_key,media_type,caption,poster_key) SELECT $1,$2,$3,$4,$5 WHERE NOT EXISTS (SELECT 1 FROM posts WHERE user_id=$1 AND media_key=$2)', [account.id, mediaKey, type, caption, posterKey]);
   }
 }
 await pool.query(await readFile(join(here, '../sql/schema.sql'), 'utf8'));

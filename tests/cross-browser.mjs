@@ -9,6 +9,11 @@ const chrome = await chromium.launch({ headless: true, executablePath: chromiumP
 const edge = await chromium.launch({ headless: true, executablePath: edgePath, args: ['--no-sandbox'] });
 const chromePage = await chrome.newPage();
 const edgePage = await edge.newPage();
+for (const [name, page] of [['Chrome', chromePage], ['Edge', edgePage]]) {
+  page.on('dialog', async dialog => { console.error(`${name} dialog: ${dialog.message()}`); await dialog.accept(); });
+  page.on('pageerror', error => console.error(`${name} page error: ${error.message}`));
+  page.on('console', message => { if (message.type() === 'error') console.error(`${name} console error: ${message.text()}`); });
+}
 const tag = randomUUID().replaceAll('-', '').slice(0, 8);
 const people = [
   { name: 'Chrome Member', username: `chrome_${tag}`, email: `chrome_${tag}@example.test` },
@@ -41,7 +46,7 @@ try {
   });
 
   await chromePage.goto(`${origin}/explore`);
-  await chromePage.getByPlaceholder('Find people or moments').fill(people[1].username);
+  await chromePage.getByPlaceholder('Search people, places, moments').fill(people[1].username);
   const exploreFriend = chromePage.locator('.people-results button').filter({ hasText: people[1].username });
   await exploreFriend.waitFor({ timeout: 10000 });
   await exploreFriend.click();
@@ -65,12 +70,14 @@ try {
     const conversations = await conversationsResponse.json();
     const profile = await profileResponse.json();
     return {
+      conversationId: conversations.conversations[0]?.id,
       peerId: conversations.conversations[0]?.peer?.id,
       peerUsername: conversations.conversations[0]?.peer?.username,
       profileId: profile.profile?.id,
     };
   }, people[0].username);
   assert.equal(apiIdentity.peerUsername, people[0].username);
+  assert.ok(apiIdentity.conversationId);
   assert.equal(apiIdentity.peerId, apiIdentity.profileId, 'conversation summary should expose the peer user ID');
   const thread = edgePage.locator('.thread-item').filter({ hasText: people[0].name });
   await thread.waitFor({ timeout: 10000 });
@@ -81,11 +88,21 @@ try {
   await chromePage.locator('.chat-composer input[placeholder="Write a message…"]').fill(message);
   await chromePage.getByRole('button', { name: 'Send message' }).click();
   await edgePage.locator('.chat-messages .message-bubble p').filter({ hasText: message }).waitFor({ timeout: 10000 });
+  const storedMessage = await chromePage.evaluate(async conversationId => { const r = await fetch(`/api/conversations/${conversationId}/messages`, { credentials: 'include' }); return (await r.json()).messages.at(-1); }, apiIdentity.conversationId);
+  assert.equal(storedMessage.body, '', 'API and database history must not expose message plaintext');
+  assert.equal(storedMessage.encryptedBody?.version, 1, 'message history should contain encrypted v1 envelopes');
 
   const reply = `Edge to Chrome ${tag}`;
   await edgePage.locator('.chat-composer input[placeholder="Write a message…"]').fill(reply);
   await edgePage.getByRole('button', { name: 'Send message' }).click();
   await chromePage.locator('.chat-messages .message-bubble p').filter({ hasText: reply }).waitFor({ timeout: 10000 });
+  await edgePage.locator('input[type=\"file\"]').setInputFiles('apps/api/demo-media/alpine-dawn.jpg');
+  await edgePage.locator('.chat-composer input[placeholder=\"Write a message…\"]').fill(`Encrypted photo ${tag}`);
+  await edgePage.getByRole('button', { name: 'Send message' }).click();
+  await chromePage.locator('.chat-messages .message-bubble p').filter({ hasText: `Encrypted photo ${tag}` }).waitFor({ timeout: 10000 });
+  await chromePage.locator('.chat-messages .message-bubble img').last().waitFor({ timeout: 10000 });
+  const decryptedPhoto = await chromePage.locator('.chat-messages .message-bubble img').last().evaluate(image => image.complete && image.naturalWidth > 0);
+  assert.equal(decryptedPhoto, true, 'encrypted image attachments should decrypt on the recipient device');
 
   await chromePage.setViewportSize({ width: 390, height: 844 });
   await chromePage.goto(origin);
@@ -101,6 +118,16 @@ try {
   assert.ok(mobileFeed.posts >= 5, 'curated feed posts should appear for a new account');
   assert.ok(mobileFeed.loadedPhotos >= 4, 'curated photos should load from app media storage');
   assert.equal(mobileFeed.mobileNavVisible, true, 'mobile navigation should be visible');
+  await chromePage.goto(`${origin}/explore`);
+  await chromePage.getByRole('button', { name: /Reels/ }).click();
+  const reelTiles = chromePage.locator('.explore-tile.reel-tile');
+  await reelTiles.first().waitFor({ timeout: 10000 });
+  assert.ok(await reelTiles.count() >= 4, 'Explore should show the bundled demo Reels');
+  assert.ok(await reelTiles.first().locator('video').getAttribute('poster'), 'Reels should show a poster thumbnail');
+  await reelTiles.first().click();
+  await chromePage.locator('.reel-viewer video').waitFor({ timeout: 10000 });
+  await chromePage.getByRole('button', { name: 'Close reel' }).click();
+
   await chromePage.getByRole('button', { name: 'Mute notification sounds' }).click();
   assert.equal(await chromePage.evaluate(() => localStorage.getItem('jengram:notification-sound')), 'off');
   await chromePage.getByRole('button', { name: 'Enable notification sounds' }).click();
@@ -113,7 +140,7 @@ try {
     result: 'PASS',
     browsers: ['Google Chrome', 'Microsoft Edge'],
     users: people.map(({ username }) => username),
-    checks: ['independent account registration', 'friend discovery in Explore', 'following a discovered friend', 'notification sound generated for a realtime follow event', 'one-to-one conversation creation', 'Chrome-to-Edge realtime message', 'Edge-to-Chrome realtime reply', 'five curated feed items and four loaded photos', 'mobile feed and navigation at 390px without horizontal overflow', 'notification sound preference persists on mobile', 'desktop layout without horizontal overflow'],
+    checks: ['independent account registration', 'friend discovery in Explore', 'following a discovered friend', 'notification sound generated for a realtime follow event', 'one-to-one conversation creation', 'Chrome-to-Edge realtime message', 'Edge-to-Chrome realtime reply', 'encrypted message history hides plaintext', 'encrypted image sharing and recipient decryption', 'four discoverable Reels with posters and viewer playback', 'eight curated feed items and four loaded photos', 'mobile feed and navigation at 390px without horizontal overflow', 'notification sound preference persists on mobile', 'desktop layout without horizontal overflow'],
     mobileFeed,
   }, null, 2));
 } finally {

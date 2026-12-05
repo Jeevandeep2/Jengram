@@ -7,3 +7,55 @@
 .sound-toggle{width:100%;display:flex;align-items:center;gap:9px;padding:9px 8px;border:0;border-radius:10px;background:transparent;color:#817887;text-align:left;font-size:10px}.sound-toggle:hover{background:#f7f1f4;color:var(--ink)}.sound-toggle-mobile{width:32px;height:34px;justify-content:center;padding:0;color:#756d7a}.explore-tile video{width:100%;height:100%;object-fit:cover}.explore-tile:has(video)>i{z-index:2;background:#17111a88;padding:5px 7px;border-radius:8px}
 @media(max-width:900px){.sound-toggle{justify-content:center;padding-inline:0}.sound-toggle span{display:none}}
 @media(max-width:640px){.mobile-actions{gap:11px}.mobile-actions .sound-toggle{display:grid;place-items:center}.explore-tile video{object-fit:cover}.post-media img,.post-media video{width:100%;max-height:72vh;object-fit:cover}.page-title{min-width:0}.explore-search input{min-width:0}}
+.crypto-fingerprint { display: block; max-width: min(44vw, 340px); overflow-wrap: anywhere; color: #966cb7; font-size: 10px; line-height: 1.35; }
+/* Jengram palette: midnight violet, electric orchid, coral and sun gold. */
+:root{--ink:#171126;--muted:#777083;--line:#ebe6f2;--paper:#fff;--rose:#e700a8;--rose-dark:#b900a6;--plum:#5b24d6;--lilac:#f0e9ff;--mint:#e9f3ee;--shadow:0 14px 42px rgba(38,15,66,.09);background:#faf9ff;color:var(--ink)}
+body{background:#faf9ff}
+.button-primary,.send-message,.mobile-nav button{background:linear-gradient(118deg,#6928ff 0%,#e700a8 56%,#ff7626 100%);box-shadow:0 8px 22px #9512cb2b}
+.button-primary:hover{background:linear-gradient(118deg,#5920e7 0%,#d0009a 56%,#ed641c 100%)}
+.nav-active{color:#6727db;background:linear-gradient(100deg,#f1eaff,#fff0f8)}
+.nav-dot,.notification-row>i{background:#f00099}
+.nav-link:hover,.icon-button:hover,.sound-toggle:hover{background:#f3edff;color:#5423bb}
+.explore-hero{position:relative;isolation:isolate;overflow:hidden;min-height:208px;padding:30px 34px;border-radius:24px;margin:0 0 27px;display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,350px);align-items:end;gap:20px;color:#fff;background:radial-gradient(ellipse at 85% 0%,#f900a766,transparent 35%),radial-gradient(ellipse at 69% 100%,#ff751f55,transparent 38%),linear-gradient(116deg,#140a38,#2b0a69 50%,#120c30);box-shadow:0 18px 48px #33136525}
+.explore-hero:before{content:"";position:absolute;z-index:-1;width:280px;height:280px;border:1px solid #ffffff20;border-radius:50%;right:16%;top:-190px;box-shadow:0 0 0 34px #ffffff08,0 0 0 68px #ffffff06}
+.explore-hero .eyebrow{color:#ffd494}.explore-hero h1{margin:11px 0 8px;max-width:600px;font:800 clamp(28px,4vw,43px)/1.04 'Manrope',sans-serif;letter-spacing:-1.8px}.explore-hero h1 em{font-style:normal;background:linear-gradient(90deg,#fb57d2,#ffa849);background-clip:text;color:transparent}.explore-hero p{margin:0;color:#e4d7f4;font-size:12px}.explore-color-orb{position:absolute;z-index:-1;width:138px;height:138px;border-radius:50%;right:8%;top:16px;background:linear-gradient(135deg,#7029ff,#ed00ae 58%,#ff8d24);filter:blur(53px);opacity:.7}
+.explore-hero .explore-search{width:100%;max-width:350px;border:1px solid #ffffff2b;background:#ffffff12;color:#ebdafd;backdrop-filter:blur(10px)}.explore-hero .explore-search input{color:#fff;font-size:12px}.explore-hero .explore-search input::placeholder{color:#d2c2e2}
+.explore-toolbar{display:flex;align-items:end;justify-content:space-between;gap:15px;margin:0 1px 17px}.explore-toolbar h2{margin:5px 0 0;font:750 20px 'Manrope',sans-serif;letter-spacing:-.55px}.explore-toolbar nav{display:flex;gap:5px;padding:4px;border:1px solid #ece6f2;background:#fff;border-radius:13px}.explore-toolbar nav button{display:flex;align-items:center;gap:6px;border:0;border-radius:9px;background:transparent;padding:8px 12px;color:#756c80;font-size:10px;font-weight:700}.explore-toolbar nav button.selected{background:#24104e;color:#fff;box-shadow:0 3px 10px #2a104b28}
+.explore-grid{grid-auto-rows:clamp(190px,22vw,270px);gap:13px}.explore-tile{border-radius:15px;background:#e9e2f2;box-shadow:0 3px 11px #2c15500c}.explore-tile img,.explore-tile video{width:100%;height:100%;object-fit:cover;transition:transform .38s cubic-bezier(.2,.7,.2,1),filter .25s}.explore-tile:hover img,.explore-tile:hover video{transform:scale(1.045);filter:saturate(1.08)}.explore-tile.reel-tile:after{content:"";position:absolute;inset:48% 0 0;background:linear-gradient(transparent,#120921bd);pointer-events:none}.tile-overlay{z-index:2;background:linear-gradient(180deg,#1309211c 25%,#130921a8 100%);opacity:0;transition:opacity .22s}.explore-tile:hover .tile-overlay,.explore-tile:focus-visible .tile-overlay{opacity:1}.tile-overlay p{left:13px;right:13px;bottom:8px;font-size:10px;line-height:1.5;text-shadow:0 1px 3px #000}.tile-overlay p b{display:block;margin-bottom:2px}.explore-tile .reel-play{z-index:3;position:absolute;right:12px;top:12px;width:31px;height:31px;display:grid;place-items:center;border:1px solid #ffffff61;border-radius:50%;background:#140c2990;color:#fff;backdrop-filter:blur(7px)}
+.people-results{box-shadow:var(--shadow)}.people-results button{border-radius:10px}.people-results button:hover{background:#faf7ff}.empty-state{border-color:#e8e0f0;background:linear-gradient(150deg,#fff,#fbf7ff)}
+.reel-backdrop{position:fixed;z-index:80;inset:0;padding:24px;display:grid;place-items:center;background:#090614eF;backdrop-filter:blur(9px)}.reel-viewer{position:relative;width:min(440px,92vw);height:min(82vh,790px);overflow:hidden;border-radius:22px;background:#100b1e;box-shadow:0 30px 100px #0009}.reel-viewer>video,.reel-viewer>img{width:100%;height:100%;object-fit:cover}.reel-viewer:after{content:"";position:absolute;inset:42% 0 0;pointer-events:none;background:linear-gradient(transparent,#08050bba)}.reel-close{position:fixed;z-index:2;top:22px;right:24px;width:42px;height:42px;display:grid;place-items:center;border:1px solid #ffffff42;border-radius:50%;background:#1b142b;color:#fff}.reel-caption,.reel-actions{position:absolute;z-index:1;bottom:18px;color:#fff}.reel-caption{left:16px;right:78px}.reel-caption>button{display:flex;align-items:center;gap:8px;border:0;background:transparent;color:#fff;text-shadow:0 1px 6px #000}.reel-caption p{font-size:12px;line-height:1.5;text-shadow:0 1px 6px #000;margin:10px 0 3px}.reel-actions{right:13px;display:grid;gap:18px}.reel-actions button{display:grid;justify-items:center;gap:5px;border:0;background:transparent;color:#fff;text-shadow:0 1px 5px #000}.reel-actions b{font-size:9px}.reel-actions button:first-child{color:#fff}.crypto-fingerprint{color:#6727db}
+@media(max-width:720px){.explore-hero{grid-template-columns:1fr;align-items:start;min-height:unset;padding:25px 21px;border-radius:19px;gap:18px}.explore-hero .explore-search{max-width:none}.explore-color-orb{right:-2%;top:4px;width:110px;height:110px}.explore-toolbar{align-items:start;flex-direction:column}.explore-toolbar nav{width:100%}.explore-toolbar nav button{flex:1;justify-content:center;padding:8px 5px}.explore-grid{grid-auto-rows:clamp(135px,38vw,215px);gap:7px}.explore-tile{border-radius:9px}.explore-tile .tile-overlay{opacity:1;justify-content:flex-start;align-items:end;gap:8px;padding:0 8px 10px;background:linear-gradient(transparent 24%,#10091fb8)}.explore-tile .tile-overlay span{font-size:9px}.explore-tile .tile-overlay p{display:none}.explore-tile .reel-play{right:7px;top:7px;width:25px;height:25px}.reel-backdrop{padding:0}.reel-viewer{width:100vw;height:100dvh;max-height:none;border-radius:0}.reel-close{top:12px;right:12px}.reel-caption,.reel-actions{bottom:max(24px,env(safe-area-inset-bottom))}.reel-viewer:after{inset:45% 0 0}.explore-hero h1{font-size:31px}}
+
+/* Jengram's orchid, violet, coral and sun-gold palette. */
+:root{--ink:#211536;--muted:#81788d;--line:#ece5f2;--paper:#fff;--rose:#e900a8;--rose-dark:#c9008f;--plum:#6124d8;--lilac:#f1eaff;--mint:#fff1e5;--shadow:0 12px 40px rgba(45,20,85,.09);--brand-violet:#6124d8;--brand-fuchsia:#e900a8;--brand-coral:#ff4d65;--brand-gold:#ffb423}
+body{background:#fdfaff;color:var(--ink)}
+.brand{color:#291347}.brand i{color:var(--brand-fuchsia)}
+.button-primary,.mobile-nav button{background:linear-gradient(112deg,var(--brand-violet),var(--brand-fuchsia) 62%,var(--brand-coral));box-shadow:0 7px 19px #a91ac42e}
+.button-primary:hover,.mobile-nav button:hover{background:linear-gradient(112deg,#5119c3,#d90099 62%,#f13c58)}
+.auth-art{background:radial-gradient(ellipse at 73% 17%,#ffdfef 0,#f9edff 31%,transparent 60%),linear-gradient(147deg,#f3eaff,#fff1f7 58%,#fff6e9)}
+.art-copy h1{color:#291347}.art-copy .eyebrow{color:#8d39bc}.orbit-one{box-shadow:0 0 100px #df25b11b}
+.sidebar,.mobile-header{background:#fffaff;border-color:#eee5f4}
+.main-content{background:linear-gradient(180deg,#fdfaff 0%,#fff 45%)}
+.search-box,.inbox-search{background:#faf6ff;border-color:#ebe2f4}
+.nav-link{color:#706681}.nav-active,.mobile-nav .mobile-active{color:#6124d8;background:linear-gradient(100deg,#f1eaff,#fff0f8)}
+.nav-dot,.notification-row>i{background:var(--brand-fuchsia)}
+.nav-link:hover,.icon-button:hover,.sound-toggle:hover{background:#f3edff;color:#5423bb}
+.side-nav .nav-icon,.page-title .eyebrow,.section-heading .eyebrow{color:#7c61aa}
+.section-heading h1,.page-title h1,.notifications-page h1,.auth-form-wrap h2{color:#291347}
+.stories-strip,.post-card,.profile-mini,.right-rail{border-color:#eee5f4}
+.story-ring{background:conic-gradient(var(--brand-gold),var(--brand-coral),var(--brand-fuchsia),var(--brand-violet),var(--brand-gold))}
+.story-add i{background:var(--brand-fuchsia)}
+.post-actions button:hover,.liked,.profile-grid button:hover>div{color:var(--brand-fuchsia)}
+.post-actions button.saved{color:var(--brand-violet)}
+.follow-quick,.people-results button>svg{color:#7125c7}
+.follow-quick:hover{color:#d60099}
+.send-message{background:linear-gradient(120deg,var(--brand-violet),var(--brand-fuchsia))}
+.message-row.mine .message-bubble{background:linear-gradient(135deg,#6124d8,#a628bf)}
+.crypto-fingerprint{color:#6426ca}
+.auth-toggle button,.view-comments,.comment-thread form button{color:#bc168f}
+.form-stack input:focus,.form-stack textarea:focus,.caption-label textarea:focus{border-color:#a967df;box-shadow:0 0 0 3px #a967df22}
+.profile-top,.profile-tabs{border-color:#eee5f4}
+.avatar-ring{background:linear-gradient(140deg,var(--brand-gold),var(--brand-coral),var(--brand-fuchsia),var(--brand-violet))}
+.empty-icon{color:#7229d4;background:linear-gradient(135deg,#f1eaff,#fff0f7)}
+.sound-toggle{color:#7257a2}
+@media(max-width:720px){.main-content{background:#fdfaff}.mobile-nav{background:#fffaff;border-color:#eee5f4}}
