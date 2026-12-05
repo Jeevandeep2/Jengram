@@ -7,7 +7,7 @@ import { decryptMessage, encryptAttachment, encryptMessage, ensureMessagingIdent
 const prettyDate = value => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value));
 const initials = user => (user?.displayName || user?.username || '?').slice(0, 1).toUpperCase();
 
-function Brand({ compact = false }) { return <Link className={`brand ${compact ? 'brand-compact' : ''}`} to="/"><img src="/jengram-mark.svg"/><span>jengram</span><i>✦</i></Link>; }
+function Brand({ compact = false }) { return <Link className={`brand ${compact ? 'brand-compact' : ''}`} to="/"><img src="/jengram-mark.webp" alt="Jengram logo"/><span>jengram</span><i>✦</i></Link>; }
 function Avatar({ user, size = 'md', ring = false }) { return <span className={`avatar avatar-${size} ${ring ? 'avatar-ring' : ''}`}>{user?.avatarUrl ? <img src={user.avatarUrl} alt=""/> : <span>{initials(user)}</span>}</span>; }
 function Button({ children, variant = 'soft', ...props }) { return <button className={`button button-${variant}`} {...props}>{children}</button>; }
 
@@ -40,7 +40,7 @@ function SafeImage({ src, alt, ...props }) {
   const fallback = '/media/demo/jengram_moments/alpine-dawn.jpg';
   const [imageSrc, setImageSrc] = useState(src || fallback);
   useEffect(() => setImageSrc(src || fallback), [src]);
-  return <img {...props} src={imageSrc} alt={alt} onError={() => setImageSrc(current => current === fallback ? '/jengram-mark.svg' : fallback)}/>;
+  return <img {...props} src={imageSrc} alt={alt} onError={() => setImageSrc(current => current === fallback ? '/jengram-mark.webp' : fallback)}/>;
 }
 
 function SafeVideo({ src, poster, alt, ...props }) {
