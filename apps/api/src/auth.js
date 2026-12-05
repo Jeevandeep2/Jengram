@@ -29,7 +29,7 @@ export async function authenticate(request, reply) {
   const token = request.cookies?.[cookieName];
   if (!token) return reply.code(401).send({ error: 'Sign in to continue.' });
   const result = await request.server.db.query(
-    `SELECT u.id, u.email, u.username, u.display_name AS "displayName", u.bio, u.avatar_key AS "avatarKey"
+    `SELECT u.id, u.email, u.username, u.display_name AS "displayName", u.bio, u.is_private AS "isPrivate", u.avatar_key AS "avatarKey"
      FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at > now()`, [hashToken(token)]);
   if (!result.rowCount) {
     reply.clearCookie(cookieName, cookieOptions());

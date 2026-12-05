@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS users (
   username text NOT NULL UNIQUE CHECK (username ~ '^[a-z0-9_]{3,24}$'),
   display_name text NOT NULL,
   bio text NOT NULL DEFAULT '',
+  is_private boolean NOT NULL DEFAULT false,
   avatar_key text,
   password_hash text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
@@ -24,6 +25,13 @@ CREATE TABLE IF NOT EXISTS follows (
   CHECK (follower_id <> followee_id)
 );
 CREATE INDEX IF NOT EXISTS follows_followee_idx ON follows(followee_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS follow_requests (
+  requester_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  recipient_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (requester_id, recipient_id),
+  CHECK (requester_id <> recipient_id)
+);
 CREATE TABLE IF NOT EXISTS posts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -35,6 +43,13 @@ CREATE TABLE IF NOT EXISTS posts (
 );
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS poster_key text;
 CREATE INDEX IF NOT EXISTS posts_created_idx ON posts(created_at DESC);
+CREATE TABLE IF NOT EXISTS saved_posts (
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id uuid NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, post_id)
+);
+CREATE INDEX IF NOT EXISTS saved_posts_user_idx ON saved_posts(user_id, created_at DESC);
 CREATE TABLE IF NOT EXISTS likes (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   post_id uuid NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
@@ -60,12 +75,15 @@ CREATE TABLE IF NOT EXISTS notifications (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   recipient_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   actor_id uuid REFERENCES users(id) ON DELETE SET NULL,
-  kind text NOT NULL CHECK (kind IN ('follow', 'like', 'comment', 'message')),
+  kind text NOT NULL CHECK (kind IN ('follow', 'follow_request', 'like', 'comment', 'message')),
   post_id uuid REFERENCES posts(id) ON DELETE CASCADE,
   read_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS notifications_recipient_idx ON notifications(recipient_id, created_at DESC);
+ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_kind_check;
+ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check CHECK (kind IN ('follow', 'follow_request', 'like', 'comment', 'message'));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_private boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS conversations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   direct_key text UNIQUE,

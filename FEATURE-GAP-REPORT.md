@@ -1,0 +1,45 @@
+# Jengram Next feature gap report
+
+Date: 2026-12-05  
+Target: public Instagram web experience, compared with the isolated Jengram Next branch.  
+REA evidence: Instagram public capture `ev_2a49c20ef284ef4dd67a828b68769f87f48ab9aec36f071cf7d4abce3a2c91c0`; original Jengram source analysis `ev_bbf35cf75b2934c895df5bc375bae55d792c68cad3701cc240a771618e8c26d2`; original Jengram login capture `ev_b1b0e8228dcc4c4a6123e909a0b36e1f83dba411668cd03b181f71fad362950e`.
+
+## Inspection limits
+
+REA could inspect Instagram's logged-out landing/login experience, including its email/username and password inputs, login actions, account creation, reset-password path, and footer. Instagram gated the authenticated application. Therefore, authenticated Instagram layouts and interactions below are a product-scope comparison, not claims that REA observed private feed screens. The Jengram source analysis and login capture are from the original version, not completed Next changes. An attempted post-change full-workspace REA analysis returned no result within the client window and was stopped without an Evidence ID. The previous analysis found 8 JavaScript files parsed without syntax errors, but semantic coverage was partial with many unknowns.
+
+## Feature comparison
+
+| Area | Instagram public UX reference | Jengram Next status | Notes / remaining work |
+|---|---|---|---|
+| Sign-up and login | Login, account creation, recovery entry point | **Implemented** | Email/password registration and login with salted password hashing, session cookies, validation, and rate limits. Password reset and external identity providers are not implemented. |
+| Responsive navigation | Persistent navigation adapted to viewport | **Implemented** | Desktop sidebar and mobile header/bottom navigation, now on the requested black/neon theme. Recheck at real device widths after rebuild. |
+| Feed | Followed-account posts, interactions, media | **Implemented** | Persistent media posts, likes, comments, share deep links, saves, deletion for owner, and feed pagination API. No recommendation ranking or full comment moderation. |
+| Stories | Temporary media from people | **Partial** | Create and view stories with expiration. No story replies, viewer list, music, stickers, or story privacy audience controls. |
+| Reels / short video | Dedicated short-video discovery and viewer | **Partial** | Video grid, autoplay previews, modal viewer, likes, share, and playback controls. No dedicated vertically swiping Reels route, creator remix, or audio catalogue. |
+| Explore | Discovery grid, people, media filters | **Implemented** | Search people, filter photo/video grid, preview reels, follow profile navigation. Search does not index captions/hashtags/locations. |
+| Search | People and content discovery | **Partial** | People search is persistent and debounced; no hashtag, audio, location, or caption search. |
+| Likes and comments | Persistent post reactions and discussion | **Implemented** | Database-backed toggles, comments, counts, and notifications. No nested replies, comment likes, or moderation queue. |
+| Saves | Private saved collection | **Implemented in Next** | Added persistence and Saved screen. Need final runtime verification. |
+| Sharing | Share posts and media | **Implemented in Next** | Copies a direct `/post/:id` link with prompt fallback; private post endpoint checks viewer access. Need final runtime verification. |
+| Follow / unfollow | Follow graph and private-account requests | **Implemented in Next** | Private profiles create requests; accept/decline actions appear in notifications. Need final runtime verification. |
+| Profiles | Profile, bio, avatar, posts, counts | **Implemented** | Profile edits, image upload, post grid, follow and message actions. No tagged posts or highlights. |
+| Messaging | Real-time inbox, history, attachments | **Partial** | Direct conversations, WebSocket delivery, persisted history, encrypted text/image envelopes, send acknowledgement and draft retention. Experimental E2EE is not audited and has no multi-device key recovery, forward secrecy/ratchet, or key transparency. No groups, voice/video calls, read receipts, or editing. |
+| Notifications | Follows, post reactions, messages | **Implemented** | Persistent notifications and live socket updates; private follow request decisions added in Next. Push notifications outside the open site are not implemented. |
+| Settings / privacy | Account visibility and controls | **Partial** | Next adds private-account control and access checks for profiles, explore, saves, and post deep links. No block/mute, data export, session management, or account deletion controls. |
+| Uploads / storage | Photo and video publication | **Implemented** | Authenticated, user-scoped upload validation with local storage for this stack and optional S3-compatible configuration. No media transcoding/CDN pipeline or automated content moderation. |
+| Accessibility / polish | Keyboard, labels, empty/loading/error states | **Partial** | Existing labels and responsive layouts; added alert/ack states for message send and settings. Needs formal accessibility audit and screen-reader/device validation. |
+
+## Overall coverage
+
+No defensible 90–95% score can be calculated without a fixed denominator and access to Instagram's signed-in experience. The logged-out surface comparison is narrow. Jengram Next implements the requested core social flows, but it is not feature-equivalent to Instagram: Stories, Reels, Search, Settings, and Messaging remain partial, with the gaps above. Treat “90–95%” as a design ambition rather than a verified coverage result.
+
+Meta's public engineering post confirms Instagram web messaging includes desktop inbox behavior and media sharing patterns; it is a reference for user-visible messaging capabilities, not evidence of authenticated Instagram screens observed in this inspection: [Launching Instagram Messaging on desktop](https://engineering.fb.com/2022/07/26/web/launching-instagram-messaging-on-desktop/).
+
+## Verification state
+
+Isolated runtime checks completed on 2026-12-05. API tests passed 4/4; the web test workspace currently has 0 tests; the Vite production build succeeded. The Chrome/Edge suite passed 14 checks (registration, Explore search/follow, two-way real-time messaging, encrypted history and image decryption, Reels/media, sound preference, and mobile/desktop widths). The multi-context browser suite passed 18 checks, including account/profile/story flows, post/upload/like/comment, notifications, persistent saves, shared post links, private follow requests and approval, chat text/image, logout/login, non-member denial for private chat history/media, and post deletion. A test harness race and a blob-URL assertion were corrected before the passing run. Only the ignored local `.env.next` registration throttle was raised to permit repeat test users; production defaults are unchanged. Local Docker URL: `http://localhost:8081`. The separate database and media volumes are defined in `docker-compose.next.yml`; the existing app's default compose stack and database are not referenced.
+
+## Brand asset
+
+The icon image supplied in chat is visible as a reference but is not currently available as a file in the workspace. The current `/jengram-mark.svg` remains the existing vector mark. Do not claim byte-identical replacement until the original PNG/JPG file is placed in the project and its bytes are copied unchanged.

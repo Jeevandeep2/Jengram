@@ -69,8 +69,10 @@ try {
   record('account A uploads and publishes a story visible in its story list');
 
   await second.goto(`${origin}/profile/${alice.username}`);
+  await second.locator('.profile-name-row').waitFor({ timeout: 10000 });
   const aliceFollowButton = second.locator('.profile-name-row').getByRole('button', { name: 'Follow', exact: true });
-  if (await aliceFollowButton.count()) await aliceFollowButton.click();
+  await aliceFollowButton.waitFor({ timeout: 10000 });
+  await aliceFollowButton.click();
   await second.locator('.profile-name-row').getByRole('button', { name: 'Following', exact: true }).waitFor({ timeout: 5000 });
   await second.goto(origin);
   await second.locator('.stories-strip .story-item').filter({ hasText: alice.username }).click();
@@ -85,7 +87,8 @@ try {
   await first.goto(`${origin}/profile/${noah.username}`);
   await first.locator('.profile-name-row').waitFor();
   const noahFollowButton = first.locator('.profile-name-row').getByRole('button', { name: 'Follow', exact: true });
-  if (await noahFollowButton.count()) await noahFollowButton.click();
+  await noahFollowButton.waitFor({ timeout: 10000 });
+  await noahFollowButton.click();
   await first.locator('.profile-name-row').getByRole('button', { name: 'Following', exact: true }).waitFor({ timeout: 5000 });
   record('account A follows account B');
   await first.locator('.profile-name-row').getByRole('button', { name: 'Following', exact: true }).click();
@@ -120,6 +123,33 @@ try {
   }, { timeout: 5000 });
   record('account B receives follow/like/comment notifications and reads them');
 
+  await first.goto(origin);
+  await first.locator('.post-card').filter({ hasText: `A little hello ${tag}` }).getByRole('button', { name: 'Save post' }).click();
+  await first.goto(`${origin}/saved`);
+  await first.locator('.post-card').filter({ hasText: `A little hello ${tag}` }).waitFor();
+  record('account A saves a post and finds it in its private saved collection');
+  const sharedPostId = await first.evaluate(async caption => { const response = await fetch('/api/saved'); return (await response.json()).posts.find(item => item.caption === caption)?.id; }, `A little hello ${tag}`);
+  await first.goto(`${origin}/post/${sharedPostId}`);
+  await first.locator('.post-card').filter({ hasText: `A little hello ${tag}` }).waitFor();
+  record('a shared post deep link opens the persisted post');
+
+  await second.goto(`${origin}/settings`);
+  await second.getByText('Private account').waitFor();
+  await second.locator('.switch-control input').check();
+  await second.getByText('Privacy setting saved.').waitFor();
+  await first.goto(`${origin}/profile/${noah.username}`);
+  await first.locator('.profile-name-row').getByRole('button', { name: 'Following', exact: true }).click();
+  await first.locator('.profile-name-row').getByRole('button', { name: 'Follow', exact: true }).waitFor();
+  await first.locator('.profile-name-row').getByRole('button', { name: 'Follow', exact: true }).click();
+  await first.locator('.profile-name-row').getByRole('button', { name: 'Requested', exact: true }).waitFor();
+  await first.getByRole('heading', { name: 'This account is private' }).waitFor();
+  await second.goto(`${origin}/notifications`);
+  await second.getByRole('button', { name: 'Accept', exact: true }).click();
+  await first.goto(`${origin}/profile/${noah.username}`);
+  await first.locator('.profile-name-row').getByRole('button', { name: 'Following', exact: true }).waitFor();
+  await first.locator('.profile-grid').waitFor();
+  record('private profile hides posts, queues follow request, and owner approval restores access');
+
   await first.goto(`${origin}/profile/${noah.username}`);
   await first.getByRole('button', { name: 'Message', exact: true }).click();
   await first.locator('.connection-state.connected').waitFor({ timeout: 10000 });
@@ -142,7 +172,7 @@ try {
   record('private image upload and real-time image delivery between conversation members');
 
   const conversationId = new URL(first.url()).searchParams.get('conversation');
-  const privateImageUrl = await first.locator('.chat-messages .message-bubble img').last().getAttribute('src');
+  const privateImageUrl = await first.evaluate(async conversation => { const response = await fetch(`/api/conversations/${conversation}/messages`, { credentials: 'include' }); const data = await response.json(); return data.messages.at(-1).mediaUrl; }, conversationId);
 
   await second.locator('.sidebar-user button[title="Log out"]').click();
   await second.locator('input[name="email"]').fill(noah.email);

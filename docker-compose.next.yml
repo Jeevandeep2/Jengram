@@ -1,0 +1,52 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: jengram_next
+      POSTGRES_PASSWORD: ${NEXT_POSTGRES_PASSWORD:-jengram_next_local_only}
+      POSTGRES_DB: jengram_next
+    ports:
+      - "127.0.0.1:${NEXT_POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - jengram-next-postgres:/var/lib/postgresql/data
+      - ./apps/api/sql/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jengram_next -d jengram_next"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    env_file: .env.next
+    environment:
+      NODE_ENV: production
+      WEB_ORIGIN: ${NEXT_WEB_ORIGIN:-http://localhost:8081}
+      COOKIE_SECURE: ${NEXT_COOKIE_SECURE:-false}
+      DATABASE_URL: postgres://jengram_next:${NEXT_POSTGRES_PASSWORD:-jengram_next_local_only}@postgres:5432/jengram_next
+      LOCAL_MEDIA_DIR: /app/apps/api/storage/files
+      STORAGE_DRIVER: ${NEXT_STORAGE_DRIVER:-local}
+      TRUST_PROXY: "true"
+    volumes:
+      - jengram-next-media:/app/apps/api/storage/files
+    depends_on:
+      postgres:
+        condition: service_healthy
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8081:80"
+    depends_on:
+      api:
+        condition: service_started
+volumes:
+  jengram-next-postgres:
+    name: jengram-next-postgres
+  jengram-next-media:
+    name: jengram-next-media
