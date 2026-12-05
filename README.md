@@ -36,6 +36,8 @@ The cross-browser check uses installed Chrome and Edge executables. Set `CHROME_
 
 ## Deploy with Docker
 
+For a permanent Ubuntu VPS deployment of Jengram Next, see [DEPLOYMENT.md](DEPLOYMENT.md). The temporary `cloudflared tunnel` method below is only for demos.
+
 The Compose stack serves the web app and API through one origin, with PostgreSQL and a persistent media volume. The API is kept on the internal Docker network:
 
 ```sh
@@ -70,7 +72,7 @@ docker compose up --build -d  # Deployable one-origin stack
 - Posts, avatars, and stories are public social content. Stories expire from feed queries after 24 hours.
 - The current V1 application is a single API instance. WebSocket delivery is in-process; a multi-replica deployment needs a shared pub/sub adapter such as Redis before scaling API replicas. V2 chat encryption has not been ported; V2-only group chat/edit/reaction features do not use the V1 encryption envelope.
 - Jengram Next now uses `apps/web/public/jengram-mark.webp` for its logo and favicon. The file is served byte-for-byte from the static assets.
-- Current public demo: <https://controversy-ireland-simpson-assume.trycloudflare.com>. This is a temporary Cloudflare Quick Tunnel to the developer machine; it depends on that machine, Docker, and the tunnel process remaining online. It is not a permanent production deployment. A stable deployment still needs managed hosting, a domain, managed database, and cloud object storage/credentials. Local durable Docker storage is used for this demo.
+- A Cloudflare Quick Tunnel can provide a temporary HTTPS demo, but its URL expires with the tunnel and should not be treated as a stable public link. For a permanent HTTPS deployment on an Ubuntu VPS, follow [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Project continuity
 
