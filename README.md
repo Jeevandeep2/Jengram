@@ -70,7 +70,7 @@ docker compose up --build -d  # Deployable one-origin stack
 - Posts, avatars, and stories are public social content. Stories expire from feed queries after 24 hours.
 - The current V1 application is a single API instance. WebSocket delivery is in-process; a multi-replica deployment needs a shared pub/sub adapter such as Redis before scaling API replicas. V2 chat encryption has not been ported; V2-only group chat/edit/reaction features do not use the V1 encryption envelope.
 - Jengram Next now uses `apps/web/public/jengram-mark.webp` for its logo and favicon. The file is served byte-for-byte from the static assets.
-- Current public demo: <https://slide-showcase-signal-row.trycloudflare.com>. This is a temporary Cloudflare Quick Tunnel to the developer machine; it depends on that machine, Docker, and the tunnel process remaining online. It is not a permanent production deployment. A stable deployment still needs managed hosting, a domain, managed database, and cloud object storage/credentials. Local durable Docker storage is used for this demo.
+- Current public demo: <https://controversy-ireland-simpson-assume.trycloudflare.com>. This is a temporary Cloudflare Quick Tunnel to the developer machine; it depends on that machine, Docker, and the tunnel process remaining online. It is not a permanent production deployment. A stable deployment still needs managed hosting, a domain, managed database, and cloud object storage/credentials. Local durable Docker storage is used for this demo.
 
 ## Project continuity
 
