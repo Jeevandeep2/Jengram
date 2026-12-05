@@ -274,7 +274,7 @@ app.get('/api/conversations', auth, async request => {
     JOIN users peer ON peer.id=other.user_id
     LEFT JOIN LATERAL (SELECT body,created_at,media_key FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) last ON true
     ORDER BY COALESCE(last.created_at,c.created_at) DESC`, [request.user.id]);
-  return { conversations: rows.map(row => ({ id: row.id, createdAt: row.createdAt, peer: publicUser({ id: row.peerId, ...row }), lastMessage: row.lastMessage, lastMessageAt: row.lastMessageAt, hasMedia: Boolean(row.lastMediaKey) })) };
+  return { conversations: rows.map(row => ({ id: row.id, createdAt: row.createdAt, peer: publicUser({ ...row, id: row.peerId }), lastMessage: row.lastMessage, lastMessageAt: row.lastMessageAt, hasMedia: Boolean(row.lastMediaKey) })) };
 });
 
 app.post('/api/conversations', stateful, async (request, reply) => {

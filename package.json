@@ -15,7 +15,8 @@
     "db:down": "docker compose down",
     "db:recreate": "docker compose up -d --force-recreate postgres",
     "test": "npm run test --workspace=@jengram/api && npm run test --workspace=@jengram/web",
-    "test:e2e": "node tests/e2e.mjs"
+    "test:e2e": "node tests/e2e.mjs",
+    "test:cross-browser": "node tests/cross-browser.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

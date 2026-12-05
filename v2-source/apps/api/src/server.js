@@ -273,7 +273,7 @@ app.get('/api/conversations', auth, async request => {
     LEFT JOIN LATERAL (SELECT u.* FROM conversation_members cm JOIN users u ON u.id=cm.user_id WHERE cm.conversation_id=c.id AND cm.user_id<>$1 ORDER BY cm.joined_at LIMIT 1) peer ON true
     LEFT JOIN LATERAL (SELECT body,created_at,media_key FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) last ON true
     ORDER BY COALESCE(last.created_at,c.created_at) DESC`, [request.user.id]);
-  return { conversations: rows.map(row => ({ id: row.id, createdAt: row.createdAt, isGroup: Boolean(row.groupName), groupName: row.groupName, peer: row.groupName ? { id: row.id, username: row.groupName, displayName: row.groupName, avatarKey: null } : publicUser({ id: row.peerId, ...row }), lastMessage: row.lastMessage, lastMessageAt: row.lastMessageAt, hasMedia: Boolean(row.lastMediaKey) })) };
+  return { conversations: rows.map(row => ({ id: row.id, createdAt: row.createdAt, isGroup: Boolean(row.groupName), groupName: row.groupName, peer: row.groupName ? { id: row.id, username: row.groupName, displayName: row.groupName, avatarKey: null } : publicUser({ ...row, id: row.peerId }), lastMessage: row.lastMessage, lastMessageAt: row.lastMessageAt, hasMedia: Boolean(row.lastMediaKey) })) };
 });
 
 app.post('/api/conversations', stateful, async (request, reply) => {

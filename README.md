@@ -16,6 +16,24 @@ The API creates the database tables on startup. Local uploads are stored under `
 
 Create two accounts in separate browser profiles to try follows, posts, comments, likes, and direct messages. Use the search box in Messages to open a conversation. A development-only starter image is not bundled; upload your own images or videos.
 
+To verify live chat across separate browser products, use three PowerShell terminals with PostgreSQL running:
+
+```powershell
+# Terminal 1: API on port 4100
+$env:PORT='4100'; $env:WEB_ORIGIN='http://localhost:5174'
+npm run start --workspace=@jengram/api
+
+# Terminal 2: Vite on port 5174, proxying to that API
+$env:API_PROXY_TARGET='http://localhost:4100'
+npm run dev --workspace=@jengram/web -- --port 5174
+
+# Terminal 3: register independent users in Chrome and Edge and exchange messages
+$env:E2E_ORIGIN='http://localhost:5174'
+npm run test:cross-browser
+```
+
+The cross-browser check uses installed Chrome and Edge executables. Set `CHROME_PATH` or `EDGE_PATH` if they are installed elsewhere.
+
 ## Deploy with Docker
 
 The Compose stack serves the web app and API through one origin, with PostgreSQL and a persistent media volume. The API is kept on the internal Docker network:
@@ -38,6 +56,7 @@ npm run dev       # Vite + Fastify development servers
 npm run build     # Production web bundle
 npm test          # API unit tests
 npm run test:e2e  # Two-user browser flow (start the app first)
+npm run test:cross-browser # Real-time chat between installed Chrome and Edge
 npm run db:up     # PostgreSQL
 npm run db:down   # Stop the local stack
 docker compose up --build -d  # Deployable one-origin stack
@@ -54,4 +73,4 @@ docker compose up --build -d  # Deployable one-origin stack
 
 ## Project continuity
 
-See [PROJECT-CONTEXT.md](PROJECT-CONTEXT.md) for the architecture, implementation history, analysis evidence, known gaps, and next steps. The project demo and REA evidence report will be written to `DEMO-REPORT.md` after the requested analyses and two-account checks are complete.
+See [PROJECT-CONTEXT.md](PROJECT-CONTEXT.md) for the architecture, implementation history, analysis evidence, known gaps, and next steps. The project demo and REA evidence report is in `DEMO-REPORT.md`.
