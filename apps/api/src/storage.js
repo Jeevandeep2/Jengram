@@ -13,19 +13,22 @@ const localRoot = resolve(env.LOCAL_MEDIA_DIR || fileURLToPath(new URL('../stora
 export const s3 = new S3Client({
   region: env.S3_REGION || 'us-east-1',
   endpoint: env.S3_ENDPOINT || undefined,
-  forcePathStyle: Boolean(env.S3_ENDPOINT),
+  forcePathStyle: env.S3_FORCE_PATH_STYLE === undefined ? Boolean(env.S3_ENDPOINT) : env.S3_FORCE_PATH_STYLE === 'true',
   credentials: env.S3_ACCESS_KEY ? { accessKeyId: env.S3_ACCESS_KEY, secretAccessKey: env.S3_SECRET_KEY } : undefined,
 });
 const privateS3 = new S3Client({
   region: env.S3_REGION || 'us-east-1', endpoint: env.S3_ENDPOINT || undefined,
-  forcePathStyle: Boolean(env.S3_ENDPOINT),
+  forcePathStyle: env.S3_FORCE_PATH_STYLE === undefined ? Boolean(env.S3_ENDPOINT) : env.S3_FORCE_PATH_STYLE === 'true',
   credentials: env.S3_ACCESS_KEY ? { accessKeyId: env.S3_ACCESS_KEY, secretAccessKey: env.S3_SECRET_KEY } : undefined,
 });
 
 const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'video/mp4', 'video/webm', 'application/octet-stream']);
 const extensionTypes = { '.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp','.avif':'image/avif','.mp4':'video/mp4','.webm':'video/webm','.bin':'application/octet-stream' };
-export const publicMediaUrl = key => `${(env.S3_PUBLIC_URL || '').replace(/\/$/, '')}/${key.split('/').map(encodeURIComponent).join('/')}`;
-export const mediaUrl = key => useS3 ? publicMediaUrl(key) : `/media/${key.split('/').map(encodeURIComponent).join('/')}`;
+const encodedMediaPath = key => key.split('/').map(encodeURIComponent).join('/');
+export const publicMediaUrl = key => env.S3_PUBLIC_URL
+  ? `${env.S3_PUBLIC_URL.replace(/\/$/, '')}/${encodedMediaPath(key)}`
+  : `/media/${encodedMediaPath(key)}`;
+export const mediaUrl = key => useS3 ? publicMediaUrl(key) : `/media/${encodedMediaPath(key)}`;
 function localFile(key) {
   const path = resolve(localRoot, key);
   const rel = relative(localRoot, path);
@@ -43,9 +46,9 @@ export async function presignUpload(userId, { contentType, purpose, size }) {
   const key = `users/${userId}/${purpose}/${randomUUID()}.${extension}`;
   if (!useS3) return { key, uploadUrl: `/api/uploads/local?key=${encodeURIComponent(key)}&contentType=${encodeURIComponent(contentType)}`, mediaUrl: mediaUrl(key), mode: 'local', requiredHeaders: { 'Content-Type': 'application/octet-stream' } };
   const client = purpose === 'message' ? privateS3 : s3;
-  const bucket = purpose === 'message' ? (env.S3_PRIVATE_BUCKET || 'jengram-private') : (env.S3_BUCKET || 'jengram-media');
+  const bucket = purpose === 'message' ? (env.S3_PRIVATE_BUCKET || env.S3_BUCKET || 'jengram-private') : (env.S3_BUCKET || 'jengram-media');
   const uploadUrl = await getSignedUrl(client, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType, ContentLength: size }), { expiresIn: 300 });
-  return { key, uploadUrl, mediaUrl: publicMediaUrl(key), mode: 's3', requiredHeaders: { 'Content-Type': contentType } };
+  return { key, uploadUrl, mediaUrl: mediaUrl(key), mode: 's3', requiredHeaders: { 'Content-Type': contentType } };
 }
 
 export function assertOwnedMedia(userId, key) {
@@ -71,7 +74,7 @@ export async function assertUploadedMedia(userId, key, purpose, maxBytes) {
       throw Object.assign(new Error('Finish uploading the file before sharing it.'), { statusCode: 400 });
     }
   }
-  const bucket = isPrivate ? (env.S3_PRIVATE_BUCKET || 'jengram-private') : (env.S3_BUCKET || 'jengram-media');
+  const bucket = isPrivate ? (env.S3_PRIVATE_BUCKET || env.S3_BUCKET || 'jengram-private') : (env.S3_BUCKET || 'jengram-media');
   const client = isPrivate ? privateS3 : s3;
   try {
     const result = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
@@ -86,7 +89,25 @@ export async function assertUploadedMedia(userId, key, purpose, maxBytes) {
 
 export async function privateMediaUrl(key) {
   if (!useS3) return `/api/messages/media?key=${encodeURIComponent(key)}`;
-  return getSignedUrl(privateS3, new GetObjectCommand({ Bucket: env.S3_PRIVATE_BUCKET || 'jengram-private', Key: key }), { expiresIn: 300 });
+  return getSignedUrl(privateS3, new GetObjectCommand({ Bucket: env.S3_PRIVATE_BUCKET || env.S3_BUCKET || 'jengram-private', Key: key }), { expiresIn: 300 });
+}
+
+export async function readMedia(key) {
+  if (typeof key !== 'string' || key.length > 512 || key.includes('..') || key.includes('\\') || key.split('/')[2] === 'message') {
+    throw Object.assign(new Error('Media not found.'), { statusCode: 404 });
+  }
+  if (!useS3) return readLocalMedia(key);
+  const mime = extensionTypes[extname(key).toLowerCase()];
+  if (!mime) throw Object.assign(new Error('Media not found.'), { statusCode: 404 });
+  try {
+    const result = await s3.send(new GetObjectCommand({ Bucket: env.S3_BUCKET || 'jengram-media', Key: key }));
+    return { body: result.Body, mime: result.ContentType || mime };
+  } catch (error) {
+    if (error.$metadata?.httpStatusCode === 404 || error.name === 'NoSuchKey' || error.name === 'NotFound') {
+      throw Object.assign(new Error('Media not found.'), { statusCode: 404 });
+    }
+    throw error;
+  }
 }
 
 export async function saveLocalUpload(key, contentType, body) {

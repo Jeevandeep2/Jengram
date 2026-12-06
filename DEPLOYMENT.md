@@ -1,5 +1,7 @@
 # Deploy Jengram Next on an Ubuntu VPS
 
+For a Railway Free deployment, see [RAILWAY_DEPLOYMENT.md](RAILWAY_DEPLOYMENT.md). It documents the Railway web/API/Postgres/Bucket setup and current free-plan limits.
+
 ## Managed hosting on Render
 
 The repository includes a Render Blueprint at [`render.yaml`](render.yaml), which creates a web frontend, private API, PostgreSQL database, and persistent media disk in Singapore. To start, open [Deploy Jengram Next on Render](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2FJeevandeep2%2FJengram), sign in, connect GitHub if prompted, select the `jengram-next` branch, review the paid resources, and choose **Apply**. Render assigns a stable `*.onrender.com` HTTPS hostname after it creates the web service; the exact hostname is shown in the Render dashboard. This requires a Render account and GitHub authorization, which cannot be performed from this repository checkout.

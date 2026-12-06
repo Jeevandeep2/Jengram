@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { authenticate, cookieName, cookieOptions, createSessionToken, hashPassword, hashToken, isTrustedOrigin, requireSameOrigin, sessionExpiry, verifyPassword } from './auth.js';
 import { rateLimitKey } from './rate-limit.js';
-import { assertOwnedMedia, assertUploadedMedia, presignUpload, privateMediaUrl, mediaUrl, readLocalMedia, saveLocalUpload, ensureCuratedMedia, useS3 } from './storage.js';
+import { assertOwnedMedia, assertUploadedMedia, presignUpload, privateMediaUrl, mediaUrl, readMedia, readLocalMedia, saveLocalUpload, ensureCuratedMedia, useS3 } from './storage.js';
 
 const { Pool } = pg;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 15, idleTimeoutMillis: 30000 });
@@ -157,7 +157,7 @@ app.put('/api/uploads/local', { ...stateful, bodyLimit: 50_000_000 }, async (req
 app.get('/media/*', async (request, reply) => {
   const key = request.params['*'];
   if (key.split('/')[2] === 'message') return reply.code(404).send({ error: 'Media not found.' });
-  const result = await readLocalMedia(key);
+  const result = await readMedia(key);
   reply.type(result.mime).header('Cache-Control', 'public, max-age=86400, immutable');
   return result.body;
 });
