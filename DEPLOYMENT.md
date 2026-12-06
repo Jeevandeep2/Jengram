@@ -1,5 +1,15 @@
 # Deploy Jengram Next on an Ubuntu VPS
 
+## Managed hosting on Render
+
+The repository includes a Render Blueprint at [`render.yaml`](render.yaml), which creates a web frontend, private API, PostgreSQL database, and persistent media disk in Singapore. To start, open [Deploy Jengram Next on Render](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2FJeevandeep2%2FJengram), sign in, connect GitHub if prompted, select the `jengram-next` branch, review the paid resources, and choose **Apply**. Render assigns a stable `*.onrender.com` HTTPS hostname after it creates the web service; the exact hostname is shown in the Render dashboard. This requires a Render account and GitHub authorization, which cannot be performed from this repository checkout.
+
+The Blueprint uses paid always-on services. At the current Starter web/private-service, Basic 256 MB PostgreSQL, and 10 GB disk rates, budget approximately **US$22.50/month** before bandwidth, backups, or media growth; verify the live estimate in Render before applying. [Render pricing](https://render.com/pricing) · [Blueprint reference](https://render.com/docs/blueprint-spec).
+
+This creates a **new, empty hosted database and media volume**. It does not copy the existing local Docker database or media. Keep the current deployment running until database and media migration is planned and verified. The API uses the same site host through the frontend proxy, including WebSocket messaging, so auth cookies remain first-party. To use a custom domain later, attach it to the Render web service and update DNS in the domain provider; the generated `onrender.com` hostname works without buying a domain.
+
+The Ubuntu VPS instructions below are an alternative self-managed hosting path.
+
 This guide deploys the existing `jengram-next` branch with Docker Compose, PostgreSQL and media stored on persistent Docker volumes, and Caddy providing HTTPS. It is a straightforward first deployment for a small group of friends. Keep the VM online; this is self-hosted, not managed hosting.
 
 The app is exposed through Caddy on ports 80/443. The web container is bound to `127.0.0.1:8081`; the database is bound to `127.0.0.1:5434`; the API has no public host port. Do not open ports 8081 or 5434 in the VPS firewall. Docker warns that published ports can bypass some host firewall rules, so bind non-proxy services to localhost and use the provider firewall too: [Docker on Ubuntu](https://docs.docker.com/engine/install/ubuntu/).

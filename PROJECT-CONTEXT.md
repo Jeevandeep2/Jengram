@@ -189,3 +189,12 @@ A new Cloudflare Quick Tunnel is forwarding the isolated Next deployment at `htt
 - Updated ignored `.env.next` `NEXT_WEB_ORIGIN` to allow this origin alongside `http://localhost:8082`; recreated only the Next API container. Database and media volumes were preserved.
 - Verified public `/` and `/health` respond HTTP 200. `/api/auth/me` without a session returns 401 as expected and includes `Access-Control-Allow-Origin: https://cover-evident-beer-pacific.trycloudflare.com`, confirming the new origin is allowed.
 - This is another temporary, unbranded Quick Tunnel tied to this machine/process; it can expire or change and is not a permanent production URL.
+
+## Permanent hosting preparation (2026-12-07)
+
+- Added a Render Blueprint (`render.yaml`) for an always-on Docker frontend, private API service, managed PostgreSQL database, and 10 GB persistent media disk, all in Singapore. The frontend proxies `/api`, `/api/realtime` WebSocket upgrades, media, and health checks to the private API; there are no public API or database ports.
+- Updated the web Docker image to use Nginx's environment-substituted config template, allowing Render's assigned port and private API address while Compose still supplies local values. Local `docker-compose.next.yml` sets the required Nginx substitution filter.
+- Fixed same-host HTTPS origin validation for Render's generated `onrender.com` host. Cross-site origins remain rejected; WebSocket origin validation uses the same rule. Login stays same-origin through the frontend.
+- Validation on 2026-12-07: Render Blueprint passed `@lintel/lintel check render.yaml`; root `npm run build` passed; `npm test` passed API 7/7 (web workspace has no unit tests); frontend and API Docker images both built successfully; `git diff --check` passed. A hosted Render instance has not been exercised.
+- A permanent hosted public URL is not yet provisioned because the owner must connect GitHub/Render and approve paid resources. The Blueprint creates a fresh database and media disk; local accounts, messages, and uploads are not migrated. Keep local deployment intact until migration and verification. Render assigns the exact stable `*.onrender.com` URL after service creation; do not share a hostname before it is live.
+- Launch link after this branch is pushed: `https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2FJeevandeep2%2FJengram`. Current estimate is about US$22.50/month (2 Starter services, Basic 256 MB Postgres, 10 GB disk), excluding bandwidth/backups/growth; verify current pricing before applying.

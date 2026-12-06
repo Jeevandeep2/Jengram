@@ -42,6 +42,10 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:${NEXT_WEB_PORT:-8081}:80"
+    environment:
+      PORT: "80"
+      API_UPSTREAM: api:4000
+      NGINX_ENVSUBST_FILTER: '^(API_UPSTREAM|PORT)$'
     depends_on:
       api:
         condition: service_started

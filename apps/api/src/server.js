@@ -8,7 +8,7 @@ import pg from 'pg';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { authenticate, cookieName, cookieOptions, createSessionToken, hashPassword, hashToken, requireSameOrigin, sessionExpiry, verifyPassword } from './auth.js';
+import { authenticate, cookieName, cookieOptions, createSessionToken, hashPassword, hashToken, isTrustedOrigin, requireSameOrigin, sessionExpiry, verifyPassword } from './auth.js';
 import { rateLimitKey } from './rate-limit.js';
 import { assertOwnedMedia, assertUploadedMedia, presignUpload, privateMediaUrl, mediaUrl, readLocalMedia, saveLocalUpload, ensureCuratedMedia, useS3 } from './storage.js';
 
@@ -591,7 +591,7 @@ function sendToUser(userId, data) {
 }
 app.get('/api/realtime', { websocket: true }, async (socket, request) => {
   const token = request.cookies?.[cookieName];
-  if (!token || (request.headers.origin && !webOrigins.has(request.headers.origin))) return socket.close(1008, 'Unauthorized');
+  if (!token || !isTrustedOrigin(request, request.headers.origin, webOrigins)) return socket.close(1008, 'Unauthorized');
   const { rows } = await pool.query('SELECT user_id AS "userId" FROM sessions WHERE token_hash=$1 AND expires_at>now()', [hashToken(token)]);
   if (!rows.length) return socket.close(1008, 'Session expired');
   const userId = rows[0].userId;

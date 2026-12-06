@@ -25,6 +25,17 @@ export function cookieOptions() {
   return { path: '/', httpOnly: true, secure: process.env.COOKIE_SECURE === 'true' || process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: Number(process.env.SESSION_DAYS || 30) * 86400 };
 }
 
+export function isTrustedOrigin(request, origin, configuredOrigins = []) {
+  if (!origin) return true;
+  if (configuredOrigins.has?.(origin) || configuredOrigins.includes?.(origin)) return true;
+  try {
+    const parsed = new URL(origin);
+    const requestHost = String(request.headers.host || '').toLowerCase();
+    const requiresHttps = process.env.NODE_ENV === 'production' || process.env.COOKIE_SECURE === 'true';
+    return parsed.origin === origin && parsed.host.toLowerCase() === requestHost && (!requiresHttps || parsed.protocol === 'https:');
+  } catch { return false; }
+}
+
 export async function authenticate(request, reply) {
   const token = request.cookies?.[cookieName];
   if (!token) return reply.code(401).send({ error: 'Sign in to continue.' });
@@ -41,7 +52,7 @@ export async function authenticate(request, reply) {
 export async function requireSameOrigin(request, reply) {
   const origin = request.headers.origin;
   const allowedOrigins = new Set((process.env.WEB_ORIGIN || 'http://localhost:5173').split(',').map(value => value.trim()).filter(Boolean));
-  if (origin && !allowedOrigins.has(origin)) {
+  if (!isTrustedOrigin(request, origin, allowedOrigins)) {
     return reply.code(403).send({ error: 'This request came from an untrusted origin.' });
   }
 }

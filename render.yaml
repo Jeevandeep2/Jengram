@@ -1,0 +1,65 @@
+services:
+  - type: pserv
+    name: jengram-next-api
+    runtime: docker
+    repo: https://github.com/Jeevandeep2/Jengram.git
+    branch: jengram-next
+    region: singapore
+    plan: starter
+    dockerContext: .
+    dockerfilePath: apps/api/Dockerfile
+    autoDeployTrigger: commit
+    disk:
+      name: jengram-next-media
+      mountPath: /var/data
+      sizeGB: 10
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "4000"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: jengram-next-db
+          property: connectionString
+      - key: LOCAL_MEDIA_DIR
+        value: /var/data/files
+      - key: STORAGE_DRIVER
+        value: local
+      - key: ADMIN_EMAILS
+        value: jeevandeepk260@gmail.com
+
+  - type: web
+    name: jengram-next-web
+    runtime: docker
+    repo: https://github.com/Jeevandeep2/Jengram.git
+    branch: jengram-next
+    region: singapore
+    plan: starter
+    dockerContext: .
+    dockerfilePath: apps/web/Dockerfile
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: API_UPSTREAM
+        fromService:
+          type: pserv
+          name: jengram-next-api
+          property: hostport
+      - key: NGINX_ENVSUBST_FILTER
+        value: "^(API_UPSTREAM|PORT)$"
+
+databases:
+  - name: jengram-next-db
+    databaseName: jengram_next
+    user: jengram_next
+    region: singapore
+    plan: basic-256mb
+    ipAllowList: []
+    postgresMajorVersion: "17"
