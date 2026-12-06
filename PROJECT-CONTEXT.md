@@ -169,7 +169,7 @@ A new Cloudflare Quick Tunnel is forwarding the isolated Next deployment at `htt
 
 ## About creator page — 2026-12-06
 
-- Added `/settings/about` and the Settings > About Jengram entry. It presents creator Jeevandeep K, AI & Data Science Engineering Student at UVCE Bengaluru; an original Jengram introduction and mission; app version 1.0.0; and a link to starter-media credits.
+- Added `/settings/about` and the Settings > About Jengram entry. It identifies Jeevandeep K as Jengram founder and developer, and as an AI & Data Science Engineering Student at UVCE Bengaluru; an original Jengram introduction and mission; app version 1.0.0; and a link to starter-media credits.
 - Added responsive neon-on-dark creator, social, mission and credit cards. The provided Jengram WebP mark is reused as-is. Social profiles use the existing Lucide brand marks and exact provided URLs; every outbound profile/credit link has `target="_blank"` with `rel="noopener noreferrer"`.
 - Added browser E2E coverage for the Settings entry, creator copy, four external destinations/new-tab security attributes, credits link, and 390px mobile overflow. Full 26-check E2E passed; build and API 6/6 tests passed. The mobile About layout fit without horizontal scrolling. A desktop browser screenshot was visually reviewed.
 - After rebuilding the web container, the About screen was checked through the temporary public HTTPS tunnel while signed in: all four cards displayed at 390px with no overflow. The tunnel remains temporary.

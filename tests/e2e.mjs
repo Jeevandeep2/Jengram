@@ -60,7 +60,7 @@ try {
   }
   const mediaCredits = first.locator('.about-credit a');
   if (await mediaCredits.getAttribute('href') !== 'https://github.com/Jeevandeep2/Jengram/blob/jengram-next/apps/api/demo-media/CREDITS.md' || await mediaCredits.getAttribute('target') !== '_blank' || !(await mediaCredits.getAttribute('rel')).includes('noopener')) throw new Error('About page media credit link is missing or unsafe.');
-  if (!(await first.getByText('AI & Data Science Engineering Student').count())) throw new Error('Creator role is missing on the About page.');
+  if (!(await first.getByText('FOUNDER & DEVELOPER').count()) || !(await first.getByText('Founder & Developer of Jengram').count()) || !(await first.getByText('AI & Data Science Engineering Student').count())) throw new Error('Founder, developer, or student details are missing from the About page.');
   record('Settings About page shows creator details and all four safe external profile links');
   await first.setViewportSize({ width: 390, height: 844 });
   const aboutMobile = await first.evaluate(() => ({ width: innerWidth, documentWidth: document.documentElement.scrollWidth, cards: document.querySelectorAll('.creator-social-card').length }));

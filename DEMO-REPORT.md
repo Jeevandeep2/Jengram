@@ -197,7 +197,7 @@ Public test addendum (2026-12-06): A fresh temporary HTTPS Quick Tunnel `https:/
 
 ## About Jengram creator page (2026-12-06)
 
-Settings > About Jengram introduces creator Jeevandeep K (AI & Data Science Engineering Student, UVCE Bengaluru), his interests in AI, machine learning, data science, technology, innovation and entrepreneurship, plus Jengram's introduction, mission, version 1.0.0 and starter-media credits. The four supplied profile URLs open in safe new tabs. The responsive neon-on-dark page reuses the exact Jengram WebP logo and existing Lucide brand icons; no dependency was added.
+Settings > About Jengram introduces Jengram founder and developer Jeevandeep K (AI & Data Science Engineering Student, UVCE Bengaluru), his interests in AI, machine learning, data science, technology, innovation and entrepreneurship, plus Jengram's introduction, mission, version 1.0.0 and starter-media credits. The four supplied profile URLs open in safe new tabs. The responsive neon-on-dark page reuses the exact Jengram WebP logo and existing Lucide brand icons; no dependency was added.
 
 Verification: production build passed; API unit suite 6/6; E2E suite 26 checks passed, including About navigation, every URL/security attribute, media credits, responsive 390px layout and all existing core flows. Desktop screenshot visually reviewed.
 
