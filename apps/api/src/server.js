@@ -16,11 +16,12 @@ const { Pool } = pg;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 15, idleTimeoutMillis: 30000 });
 const app = Fastify({ logger: true, bodyLimit: 1024 * 1024, trustProxy: process.env.TRUST_PROXY === 'true' });
 const socketsByUser = new Map();
+const adminEmails = new Set((process.env.ADMIN_EMAILS || '').split(',').map(email => email.trim().toLowerCase()).filter(Boolean));
 const webOrigins = new Set((process.env.WEB_ORIGIN || 'http://localhost:5173').split(',').map(origin => origin.trim()).filter(Boolean));
 
 await app.register(cookie);
 await app.register(cors, { origin: (origin, callback) => callback(null, !origin || webOrigins.has(origin)), credentials: true });
-await app.register(rateLimit, { max: Number(process.env.API_RATE_LIMIT_MAX || 240), timeWindow: '1 minute', keyGenerator: rateLimitKey });
+await app.register(rateLimit, { max: Number(process.env.API_RATE_LIMIT_MAX || 240), timeWindow: '1 minute', keyGenerator: rateLimitKey, hook: 'preHandler' });
 app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
 await app.register(websocket, { options: { maxPayload: 65536 } });
 app.decorate('db', pool);
@@ -32,9 +33,11 @@ app.setErrorHandler((error, request, reply) => {
 
 const auth = { preHandler: [authenticate] };
 const stateful = { preHandler: [requireSameOrigin, authenticate] };
+async function requireAdmin(request, reply) { if (!request.user?.isAdmin) return reply.code(403).send({ error: 'Administrator access required.' }); }
+const adminAuth = { preHandler: [authenticate, requireAdmin] };
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const usernamePattern = /^[a-z0-9_]{3,24}$/;
-const publicUser = row => row && ({ id: row.id, username: row.username, displayName: row.displayName, bio: row.bio, isPrivate: Boolean(row.isPrivate), avatarUrl: row.avatarKey ? mediaUrl(row.avatarKey) : null });
+const publicUser = row => row && ({ id: row.id, username: row.username, displayName: row.displayName, bio: row.bio, website: row.website || '', isPrivate: Boolean(row.isPrivate), isAdmin: Boolean(row.isAdmin), avatarUrl: row.avatarKey ? mediaUrl(row.avatarKey) : null });
 
 async function createSession(userId, reply) {
   const token = createSessionToken();
@@ -66,7 +69,8 @@ app.post('/api/auth/register', { config: { rateLimit: { max: Number(process.env.
   if (typeof password !== 'string' || password.length < 10 || password.length > 128) return reply.code(400).send({ error: 'Choose a password between 10 and 128 characters.' });
   const passwordHash = await hashPassword(password);
   try {
-  const { rows } = await pool.query('INSERT INTO users(email, username, display_name, password_hash) VALUES ($1,$2,$3,$4) RETURNING id,email,username,display_name AS "displayName",bio,is_private AS "isPrivate",avatar_key AS "avatarKey"', [normalizedEmail, normalizedUsername, displayName.trim(), passwordHash]);
+  const isAdmin = adminEmails.has(normalizedEmail);
+  const { rows } = await pool.query('INSERT INTO users(email, username, display_name, password_hash,is_admin) VALUES ($1,$2,$3,$4,$5) RETURNING id,email,username,display_name AS "displayName",bio,website,is_private AS "isPrivate",is_admin AS "isAdmin",avatar_key AS "avatarKey"', [normalizedEmail, normalizedUsername, displayName.trim(), passwordHash, isAdmin]);
     await createSession(rows[0].id, reply);
     return reply.code(201).send({ user: publicUser(rows[0]) });
   } catch (error) {
@@ -78,13 +82,45 @@ app.post('/api/auth/register', { config: { rateLimit: { max: Number(process.env.
 app.post('/api/auth/login', { config: { rateLimit: { max: Number(process.env.AUTH_LOGIN_RATE_LIMIT_MAX || 10), timeWindow: '15 minutes' } }, preHandler: [requireSameOrigin] }, async (request, reply) => {
   const { email, password } = request.body || {};
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-  const { rows } = await pool.query('SELECT id,email,username,display_name AS "displayName",bio,is_private AS "isPrivate",avatar_key AS "avatarKey",password_hash AS "passwordHash" FROM users WHERE email=$1', [normalizedEmail]);
+  const { rows } = await pool.query('SELECT id,email,username,display_name AS "displayName",bio,website,is_private AS "isPrivate",is_admin AS "isAdmin",avatar_key AS "avatarKey",password_hash AS "passwordHash" FROM users WHERE email=$1', [normalizedEmail]);
   if (!rows.length || !(await verifyPassword(String(password || ''), rows[0].passwordHash))) return reply.code(401).send({ error: 'Email or password is incorrect.' });
   await createSession(rows[0].id, reply);
   return { user: publicUser(rows[0]) };
 });
 
 app.get('/api/auth/me', auth, async request => ({ user: request.user }));
+app.get('/api/admin/overview', adminAuth, async () => {
+  const { rows } = await pool.query(`SELECT
+    (SELECT count(*)::int FROM users) AS "userCount",
+    (SELECT count(*)::int FROM posts) AS "postCount",
+    (SELECT count(*)::int FROM follows) AS "followCount",
+    (SELECT count(*)::int FROM likes) AS "likeCount",
+    (SELECT count(*)::int FROM comments) AS "commentCount",
+    (SELECT count(*)::int FROM messages) AS "messageCount",
+    (SELECT count(*)::int FROM stories WHERE expires_at>now()) AS "activeStoryCount",
+    (SELECT count(*)::int FROM sessions WHERE expires_at>now()) AS "activeSessionCount"`);
+  return { overview: rows[0] };
+});
+app.get('/api/admin/users', adminAuth, async request => {
+  const query = String(request.query.q || '').trim().slice(0, 48);
+  const limit = Math.min(Math.max(Number(request.query.limit) || 30, 1), 60);
+  const offset = Math.max(Number(request.query.offset) || 0, 0);
+  const [total, users] = await Promise.all([
+    pool.query('SELECT count(*)::int AS total FROM users WHERE $1=\'\' OR username ILIKE \'%\'||$1||\'%\' OR display_name ILIKE \'%\'||$1||\'%\'', [query]),
+    pool.query(`SELECT u.id,u.username,u.display_name AS "displayName",u.created_at AS "createdAt",
+      (SELECT count(*)::int FROM follows f WHERE f.followee_id=u.id) AS "followerCount",
+      (SELECT count(*)::int FROM follows f WHERE f.follower_id=u.id) AS "followingCount",
+      (SELECT count(*)::int FROM posts p WHERE p.user_id=u.id) AS "postCount",
+      (SELECT count(*)::int FROM likes l JOIN posts p ON p.id=l.post_id WHERE p.user_id=u.id) AS "likesReceived",
+      (SELECT count(*)::int FROM comments c JOIN posts p ON p.id=c.post_id WHERE p.user_id=u.id) AS "commentsReceived",
+      (SELECT count(*)::int FROM likes l WHERE l.user_id=u.id) AS "likesGiven",
+      (SELECT count(*)::int FROM comments c WHERE c.user_id=u.id) AS "commentsGiven",
+      (SELECT count(*)::int FROM messages m WHERE m.sender_id=u.id) AS "messagesSent"
+      FROM users u WHERE $1='' OR u.username ILIKE '%'||$1||'%' OR u.display_name ILIKE '%'||$1||'%'
+      ORDER BY u.created_at DESC LIMIT $2 OFFSET $3`, [query, limit, offset]),
+  ]);
+  return { total: total.rows[0].total, users: users.rows };
+});
 app.get('/api/settings', auth, async request => {
   const { rows } = await pool.query('SELECT is_private AS "isPrivate" FROM users WHERE id=$1', [request.user.id]);
   return { settings: { isPrivate: Boolean(rows[0]?.isPrivate) } };
@@ -127,7 +163,7 @@ app.get('/media/*', async (request, reply) => {
 });
 
 app.get('/api/profiles/:username', auth, async (request, reply) => {
-  const { rows } = await pool.query(`SELECT u.id,u.username,u.display_name AS "displayName",u.bio,u.is_private AS "isPrivate",u.avatar_key AS "avatarKey",u.created_at AS "createdAt",
+  const { rows } = await pool.query(`SELECT u.id,u.username,u.display_name AS "displayName",u.bio,u.website,u.is_private AS "isPrivate",u.avatar_key AS "avatarKey",u.created_at AS "createdAt",
     (SELECT count(*)::int FROM follows f WHERE f.followee_id=u.id) AS "followerCount",
     (SELECT count(*)::int FROM follows f WHERE f.follower_id=u.id) AS "followingCount",
     EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$2 AND f.followee_id=u.id) AS "isFollowing",
@@ -140,13 +176,44 @@ app.get('/api/profiles/:username', auth, async (request, reply) => {
   return { profile: { ...publicUser(user), followerCount: user.followerCount, followingCount: user.followingCount, isFollowing: user.isFollowing, isRequested: user.isRequested, isMe: user.id === request.user.id }, posts: posts.rows.map(shapePost), postsHidden: !mayViewPosts };
 });
 
+app.get('/api/profiles/:username/connections', auth, async (request, reply) => {
+  const type = request.query.type === 'following' ? 'following' : request.query.type === 'followers' ? 'followers' : null;
+  if (!type) return reply.code(400).send({ error: 'Choose followers or following.' });
+  const profile = await pool.query(`SELECT u.id,u.is_private AS "isPrivate",
+    EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$2 AND f.followee_id=u.id) AS "isFollowing"
+    FROM users u WHERE u.username=$1`, [request.params.username.toLowerCase(), request.user.id]);
+  if (!profile.rowCount) return reply.code(404).send({ error: 'Profile not found.' });
+  const owner = profile.rows[0];
+  if (owner.isPrivate && owner.id !== request.user.id && !owner.isFollowing) return reply.code(403).send({ error: 'Follow this private account to see its connections.' });
+  const limit = Math.max(1, Math.min(50, Number.parseInt(request.query.limit, 10) || 50));
+  const offset = Math.max(0, Math.min(10000, Number.parseInt(request.query.offset, 10) || 0));
+  const relation = type === 'followers' ? 'f.followee_id=$1 AND u.id=f.follower_id' : 'f.follower_id=$1 AND u.id=f.followee_id';
+  const { rows } = await pool.query(`SELECT u.id,u.username,u.display_name AS "displayName",u.bio,u.website,u.is_private AS "isPrivate",u.avatar_key AS "avatarKey",
+      EXISTS(SELECT 1 FROM follows mine WHERE mine.follower_id=$2 AND mine.followee_id=u.id) AS "isFollowing",
+      EXISTS(SELECT 1 FROM follow_requests r WHERE r.requester_id=$2 AND r.recipient_id=u.id) AS "isRequested",
+      count(*) OVER()::int AS total
+    FROM follows f JOIN users u ON ${relation}
+    ORDER BY u.username LIMIT $3 OFFSET $4`, [owner.id, request.user.id, limit, offset]);
+  const total = rows[0]?.total || 0;
+  return { type, total, users: rows.map(({ total: _total, ...row }) => ({ ...publicUser(row), isFollowing: row.isFollowing, isRequested: row.isRequested })) };
+});
+
 app.put('/api/profiles/me', stateful, async (request, reply) => {
-  const { displayName, bio, avatarKey } = request.body || {};
+  const { displayName, bio, website = '', avatarKey } = request.body || {};
   if (typeof displayName !== 'string' || displayName.trim().length < 1 || displayName.trim().length > 60) return reply.code(400).send({ error: 'Display name must be 1–60 characters.' });
   if (typeof bio !== 'string' || bio.length > 160) return reply.code(400).send({ error: 'Bio must be 160 characters or fewer.' });
+  if (typeof website !== 'string' || website.length > 200) return reply.code(400).send({ error: 'Website must be 200 characters or fewer.' });
+  let normalizedWebsite = '';
+  if (website.trim()) {
+    try {
+      const parsed = new URL(website.trim());
+      if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('unsupported protocol');
+      normalizedWebsite = parsed.toString();
+    } catch { return reply.code(400).send({ error: 'Enter a valid website URL beginning with https:// or http://.' }); }
+  }
   if (avatarKey) assertOwnedMedia(request.user.id, avatarKey);
   if (avatarKey) await assertUploadedMedia(request.user.id, avatarKey, 'avatar', 8_000_000);
-  const { rows } = await pool.query('UPDATE users SET display_name=$2,bio=$3,avatar_key=COALESCE($4,avatar_key) WHERE id=$1 RETURNING id,email,username,display_name AS "displayName",bio,is_private AS "isPrivate",avatar_key AS "avatarKey"', [request.user.id, displayName.trim(), bio.trim(), avatarKey || null]);
+  const { rows } = await pool.query('UPDATE users SET display_name=$2,bio=$3,website=$4,avatar_key=COALESCE($5,avatar_key) WHERE id=$1 RETURNING id,email,username,display_name AS "displayName",bio,website,is_private AS "isPrivate",avatar_key AS "avatarKey"', [request.user.id, displayName.trim(), bio.trim(), normalizedWebsite, avatarKey || null]);
   return { user: publicUser(rows[0]) };
 });
 
@@ -161,10 +228,11 @@ app.get('/api/search', auth, async request => {
 });
 
 app.get('/api/suggestions', auth, async request => {
-  const { rows } = await pool.query(`SELECT u.id,u.username,u.display_name AS "displayName",u.bio,u.is_private AS "isPrivate",u.avatar_key AS "avatarKey"
+  const { rows } = await pool.query(`SELECT u.id,u.username,u.display_name AS "displayName",u.bio,u.is_private AS "isPrivate",u.avatar_key AS "avatarKey",
+    EXISTS(SELECT 1 FROM follow_requests r WHERE r.requester_id=$1 AND r.recipient_id=u.id) AS "isRequested"
     FROM users u WHERE u.id<>$1 AND NOT EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.followee_id=u.id)
     ORDER BY (SELECT count(*) FROM follows f WHERE f.followee_id=u.id) DESC,u.created_at DESC LIMIT 6`, [request.user.id]);
-  return { users: rows.map(publicUser) };
+  return { users: rows.map(row => ({ ...publicUser(row), isRequested: row.isRequested })) };
 });
 
 app.post('/api/follows/:userId', stateful, async (request, reply) => {
@@ -340,8 +408,8 @@ app.post('/api/stories', stateful, async (request, reply) => {
 });
 
 app.get('/api/notifications', auth, async request => {
-  const { rows } = await pool.query(`SELECT n.id,n.kind,n.read_at AS "readAt",n.created_at AS "createdAt",n.post_id AS "postId",u.id,u.username,u.display_name AS "displayName",u.bio,u.is_private AS "isPrivate",u.avatar_key AS "avatarKey" FROM notifications n LEFT JOIN users u ON u.id=n.actor_id WHERE n.recipient_id=$1 ORDER BY n.created_at DESC LIMIT 60`, [request.user.id]);
-  return { notifications: rows.map(row => ({ ...row, actor: row.username ? publicUser(row) : null, avatarKey: undefined })), unreadCount: rows.filter(row => !row.readAt).length };
+  const { rows } = await pool.query(`SELECT n.id AS "notificationId",n.kind,n.read_at AS "readAt",n.created_at AS "createdAt",n.post_id AS "postId",u.id AS "actorId",u.username,u.display_name AS "displayName",u.bio,u.is_private AS "isPrivate",u.avatar_key AS "avatarKey" FROM notifications n LEFT JOIN users u ON u.id=n.actor_id WHERE n.recipient_id=$1 ORDER BY n.created_at DESC LIMIT 60`, [request.user.id]);
+  return { notifications: rows.map(({ notificationId, actorId, ...row }) => ({ ...row, id: notificationId, actor: row.username ? publicUser({ ...row, id: actorId }) : null, avatarKey: undefined })), unreadCount: rows.filter(row => !row.readAt).length };
 });
 app.post('/api/notifications/read', stateful, async request => {
   await pool.query('UPDATE notifications SET read_at=now() WHERE recipient_id=$1 AND read_at IS NULL', [request.user.id]);
@@ -350,13 +418,21 @@ app.post('/api/notifications/read', stateful, async request => {
 
 app.get('/api/conversations', auth, async request => {
   const { rows } = await pool.query(`SELECT c.id,c.created_at AS "createdAt",peer.id AS "peerId",peer.username,peer.display_name AS "displayName",peer.avatar_key AS "avatarKey",
-    last.body AS "lastMessage",last.encrypted_body AS "encryptedBody",last.created_at AS "lastMessageAt",last.media_key AS "lastMediaKey"
+    last.body AS "lastMessage",last.encrypted_body AS "encryptedBody",last.created_at AS "lastMessageAt",last.media_key AS "lastMediaKey",
+    (SELECT count(*)::int FROM messages unread WHERE unread.conversation_id=c.id AND unread.sender_id<>$1 AND unread.created_at>mine.last_read_at) AS "unreadCount"
     FROM conversations c JOIN conversation_members mine ON mine.conversation_id=c.id AND mine.user_id=$1
     JOIN conversation_members other ON other.conversation_id=c.id AND other.user_id<>$1
     JOIN users peer ON peer.id=other.user_id
     LEFT JOIN LATERAL (SELECT body,encrypted_body,created_at,media_key FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) last ON true
     ORDER BY COALESCE(last.created_at,c.created_at) DESC`, [request.user.id]);
-  return { conversations: rows.map(row => ({ id: row.id, createdAt: row.createdAt, peer: publicUser({ ...row, id: row.peerId }), lastMessage: row.encryptedBody ? '🔒 Encrypted message' : row.lastMessage, lastMessageAt: row.lastMessageAt, hasMedia: Boolean(row.lastMediaKey) })) };
+  return { conversations: rows.map(row => ({ id: row.id, createdAt: row.createdAt, peer: publicUser({ ...row, id: row.peerId }), lastMessage: row.encryptedBody ? '🔒 Encrypted message' : row.lastMessage, lastMessageAt: row.lastMessageAt, hasMedia: Boolean(row.lastMediaKey), unreadCount: row.unreadCount })) };
+});
+
+app.get('/api/conversations/unread-count', auth, async request => {
+  const { rows } = await pool.query(`SELECT count(*)::int AS count FROM messages m
+    JOIN conversation_members cm ON cm.conversation_id=m.conversation_id AND cm.user_id=$1
+    WHERE m.sender_id<>$1 AND m.created_at>cm.last_read_at`, [request.user.id]);
+  return { count: rows[0]?.count || 0 };
 });
 
 app.post('/api/conversations', stateful, async (request, reply) => {
@@ -383,41 +459,114 @@ async function assertConversationMember(userId, conversationId) {
   const result = await pool.query('SELECT 1 FROM conversation_members WHERE user_id=$1 AND conversation_id=$2', [userId, conversationId]);
   return Boolean(result.rowCount);
 }
+async function validateMessageEnvelope(userId, conversationId, encryptedBody) {
+  if (!encryptedBody || typeof encryptedBody !== 'object' || ![1, 2].includes(encryptedBody.version) || !encryptedBody.recipients || typeof encryptedBody.recipients !== 'object' || JSON.stringify(encryptedBody).length > 50_000) return 'Messages must use a supported encrypted format.';
+  if (encryptedBody.version === 1) {
+    const members = await pool.query('SELECT user_id AS "userId" FROM conversation_members WHERE conversation_id=$1', [conversationId]);
+    if (Object.keys(encryptedBody.recipients).length !== members.rowCount || members.rows.some(member => !encryptedBody.recipients[member.userId])) return 'The encrypted message must include every conversation member.';
+    return null;
+  }
+  const senderDeviceId = encryptedBody.senderDeviceId;
+  if (typeof senderDeviceId !== 'string' || !(await pool.query('SELECT 1 FROM message_keys WHERE user_id=$1 AND device_id=$2', [userId, senderDeviceId])).rowCount) return 'This device messaging key is not registered. Refresh the app and try again.';
+  const [members, devices] = await Promise.all([
+    pool.query('SELECT user_id AS "userId" FROM conversation_members WHERE conversation_id=$1', [conversationId]),
+    pool.query(`SELECT cm.user_id AS "userId",k.device_id AS "deviceId" FROM conversation_members cm LEFT JOIN message_keys k ON k.user_id=cm.user_id WHERE cm.conversation_id=$1`, [conversationId]),
+  ]);
+  if (devices.rows.some(device => !device.deviceId)) return 'Each conversation member needs to sign in once to enable secure messaging.';
+  const expected = devices.rows.map(device => `${device.userId}:${device.deviceId}`);
+  if (Object.keys(encryptedBody.recipients).length !== expected.length || expected.some(deviceId => !encryptedBody.recipients[deviceId])) return 'The encrypted message must include every conversation device.';
+  if (!members.rows.some(member => member.userId === userId)) return 'Conversation not found.';
+  return null;
+}
+app.post('/api/conversations/:conversationId/read', stateful, async (request, reply) => {
+  const result = await pool.query('UPDATE conversation_members SET last_read_at=clock_timestamp() WHERE conversation_id=$1 AND user_id=$2 RETURNING conversation_id', [request.params.conversationId, request.user.id]);
+  if (!result.rowCount) return reply.code(404).send({ error: 'Conversation not found.' });
+  return { ok: true };
+});
 app.put('/api/messages/keys', stateful, async (request, reply) => {
   const key = request.body?.publicKey;
+  const deviceId = request.body?.deviceId || 'legacy';
   const fingerprint = request.body?.fingerprint;
-  if (key?.kty !== 'EC' || key?.crv !== 'P-256' || typeof key.x !== 'string' || typeof key.y !== 'string' || typeof fingerprint !== 'string' || !/^(?:[a-f0-9]{4} ?){15}[a-f0-9]{4}$/i.test(fingerprint)) return reply.code(400).send({ error: 'Invalid messaging public key.' });
-  const result = await pool.query(`INSERT INTO message_keys(user_id,public_key,fingerprint) VALUES($1,$2,$3)
-    ON CONFLICT(user_id) DO UPDATE SET updated_at=now() WHERE message_keys.fingerprint=EXCLUDED.fingerprint
-    RETURNING fingerprint`, [request.user.id, key, fingerprint]);
-  if (!result.rowCount) return reply.code(409).send({ error: 'This account already has a messaging key on another device. Multi-device key recovery is not configured.' });
+  if (!['legacy', 'recovery'].includes(deviceId) && (typeof deviceId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(deviceId)) || key?.kty !== 'EC' || key?.crv !== 'P-256' || typeof key.x !== 'string' || typeof key.y !== 'string' || typeof fingerprint !== 'string' || !/^(?:[a-f0-9]{4} ?){15}[a-f0-9]{4}$/i.test(fingerprint)) return reply.code(400).send({ error: 'Invalid messaging public key.' });
+  const result = await pool.query(`INSERT INTO message_keys(user_id,device_id,public_key,fingerprint) VALUES($1,$2,$3,$4)
+    ON CONFLICT(user_id,device_id) DO UPDATE SET updated_at=now() WHERE message_keys.fingerprint=EXCLUDED.fingerprint
+    RETURNING fingerprint`, [request.user.id, deviceId, key, fingerprint]);
+  if (!result.rowCount) return reply.code(409).send({ error: 'This device ID is already registered to a different messaging key. Remove this browser’s local Jengram messaging data only if you understand that older messages on this device may become unreadable.' });
   return { fingerprint: result.rows[0].fingerprint };
+});
+app.get('/api/messages/key-backup', auth, async request => {
+  const { rows } = await pool.query('SELECT encrypted_backup AS backup FROM message_key_backups WHERE user_id=$1', [request.user.id]);
+  return { backup: rows[0]?.backup || null };
+});
+app.put('/api/messages/key-backup', stateful, async (request, reply) => {
+  const backup = request.body?.backup;
+  if (!backup || backup.version !== 1 || backup.kdf !== 'PBKDF2-SHA-256' || backup.deviceId !== 'recovery' || !backup.publicKey || typeof backup.salt !== 'string' || typeof backup.iv !== 'string' || typeof backup.ciphertext !== 'string' || backup.ciphertext.length > 16000 || backup.iterations !== 600000) return reply.code(400).send({ error: 'Invalid encrypted messaging backup.' });
+  await pool.query(`INSERT INTO message_key_backups(user_id,encrypted_backup) VALUES($1,$2)
+    ON CONFLICT(user_id) DO UPDATE SET encrypted_backup=EXCLUDED.encrypted_backup,updated_at=now()`, [request.user.id, backup]);
+  return { saved: true };
 });
 app.get('/api/conversations/:conversationId/keys', auth, async (request, reply) => {
   if (!(await assertConversationMember(request.user.id, request.params.conversationId))) return reply.code(404).send({ error: 'Conversation not found.' });
-  const { rows } = await pool.query(`SELECT cm.user_id AS "userId",k.public_key AS "publicKey",k.fingerprint
-    FROM conversation_members cm LEFT JOIN message_keys k ON k.user_id=cm.user_id WHERE cm.conversation_id=$1`, [request.params.conversationId]);
+  const { rows } = await pool.query(`SELECT cm.user_id AS "userId",k.device_id AS "deviceId",k.public_key AS "publicKey",k.fingerprint
+    FROM conversation_members cm LEFT JOIN message_keys k ON k.user_id=cm.user_id WHERE cm.conversation_id=$1 ORDER BY cm.user_id,k.created_at`, [request.params.conversationId]);
   return { keys: rows };
 });
 app.get('/api/conversations/:conversationId/messages', auth, async (request, reply) => {
   if (!(await assertConversationMember(request.user.id, request.params.conversationId))) return reply.code(404).send({ error: 'Conversation not found.' });
   const before = request.query.before ? new Date(request.query.before) : null;
-  const { rows } = await pool.query(`SELECT m.id,m.conversation_id AS "conversationId",m.body,m.encrypted_body AS "encryptedBody",m.media_key AS "mediaKey",m.created_at AS "createdAt",u.id AS "userId",u.username FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=$1 AND ($2::timestamptz IS NULL OR m.created_at<$2) ORDER BY m.created_at DESC LIMIT 60`, [request.params.conversationId, before]);
-  const shaped = await Promise.all(rows.reverse().map(async row => ({ ...row, senderId: row.userId, mediaUrl: row.mediaKey ? await privateMediaUrl(row.mediaKey) : null, isMine: row.userId === request.user.id })));
+  const { rows } = await pool.query(`SELECT m.id,m.conversation_id AS "conversationId",m.body,m.encrypted_body AS "encryptedBody",m.sender_device_id AS "senderDeviceId",m.media_key AS "mediaKey",m.created_at AS "createdAt",u.id AS "userId",u.username FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=$1 AND ($2::timestamptz IS NULL OR m.created_at<$2) ORDER BY m.created_at DESC LIMIT 60`, [request.params.conversationId, before]);
+  const ordered = rows.reverse();
+  const envelopes = ordered.length ? await pool.query('SELECT message_id AS "messageId",device_id AS "deviceId",envelope FROM message_device_envelopes WHERE user_id=$1 AND message_id=ANY($2::uuid[])', [request.user.id, ordered.map(row => row.id)]) : { rows: [] };
+  const byMessage = new Map();
+  for (const envelope of envelopes.rows) { const entries = byMessage.get(envelope.messageId) || {}; entries[envelope.deviceId] = envelope.envelope; byMessage.set(envelope.messageId, entries); }
+  const shaped = await Promise.all(ordered.map(async row => ({ ...row, senderId: row.userId, deviceEnvelopes: byMessage.get(row.id) || {}, mediaUrl: row.mediaKey ? await privateMediaUrl(row.mediaKey) : null, isMine: row.userId === request.user.id })));
   return { messages: shaped };
+});
+app.put('/api/conversations/:conversationId/messages/:messageId/device-envelope', stateful, async (request, reply) => {
+  const deviceId = request.body?.deviceId;
+  const envelope = request.body?.envelope;
+  if (deviceId !== 'recovery' || !envelope || typeof envelope !== 'object' || JSON.stringify(envelope).length > 12000) return reply.code(400).send({ error: 'Invalid recovery envelope.' });
+  if (!(await assertConversationMember(request.user.id, request.params.conversationId))) return reply.code(404).send({ error: 'Message not found.' });
+  const [message, device] = await Promise.all([
+    pool.query('SELECT 1 FROM messages WHERE id=$1 AND conversation_id=$2', [request.params.messageId, request.params.conversationId]),
+    pool.query('SELECT 1 FROM message_keys WHERE user_id=$1 AND device_id=$2', [request.user.id, deviceId]),
+  ]);
+  if (!message.rowCount || !device.rowCount) return reply.code(404).send({ error: 'Message or recovery key not found.' });
+  await pool.query(`INSERT INTO message_device_envelopes(message_id,user_id,device_id,envelope) VALUES($1,$2,$3,$4)
+    ON CONFLICT(message_id,user_id,device_id) DO UPDATE SET envelope=EXCLUDED.envelope`, [request.params.messageId, request.user.id, deviceId, envelope]);
+  return { saved: true };
+});
+app.put('/api/conversations/:conversationId/recovery-envelopes', stateful, async (request, reply) => {
+  const envelopes = request.body?.envelopes;
+  if (!Array.isArray(envelopes) || !envelopes.length || envelopes.length > 60 || envelopes.some(item => !item || typeof item.messageId !== 'string' || item.envelope?.version !== 2 || item.envelope?.ephemeralPublicKey?.kty !== 'EC' || typeof item.envelope?.ciphertext !== 'string')) return reply.code(400).send({ error: 'Invalid messaging recovery envelopes.' });
+  if (!(await assertConversationMember(request.user.id, request.params.conversationId))) return reply.code(404).send({ error: 'Conversation not found.' });
+  if (!(await pool.query('SELECT 1 FROM message_keys WHERE user_id=$1 AND device_id=\'recovery\'', [request.user.id])).rowCount) return reply.code(404).send({ error: 'Messaging recovery key not found.' });
+  const ids = envelopes.map(item => item.messageId);
+  if (new Set(ids).size !== ids.length) return reply.code(400).send({ error: 'Duplicate message IDs are not allowed.' });
+  const found = await pool.query('SELECT id FROM messages WHERE conversation_id=$1 AND id=ANY($2::uuid[])', [request.params.conversationId, ids]);
+  if (found.rowCount !== ids.length) return reply.code(404).send({ error: 'One or more messages were not found.' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (const item of envelopes) await client.query(`INSERT INTO message_device_envelopes(message_id,user_id,device_id,envelope) VALUES($1,$2,'recovery',$3)
+      ON CONFLICT(message_id,user_id,device_id) DO UPDATE SET envelope=EXCLUDED.envelope`, [item.messageId, request.user.id, item.envelope]);
+    await client.query('COMMIT');
+  } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+  return { saved: envelopes.length };
 });
 app.post('/api/conversations/:conversationId/messages', stateful, async (request, reply) => {
   const conversationId = request.params.conversationId;
   if (!(await assertConversationMember(request.user.id, conversationId))) return reply.code(404).send({ error: 'Conversation not found.' });
   const encryptedBody = request.body?.encryptedBody;
   const mediaKey = typeof request.body?.mediaKey === 'string' ? request.body.mediaKey : null;
-  if (!encryptedBody || typeof encryptedBody !== 'object' || encryptedBody.version !== 1 || !encryptedBody.recipients || typeof encryptedBody.recipients !== 'object' || JSON.stringify(encryptedBody).length > 50_000) return reply.code(400).send({ error: 'Messages must use a supported encrypted format.' });
-  const members = await pool.query('SELECT user_id AS "userId" FROM conversation_members WHERE conversation_id=$1', [conversationId]);
-  if (Object.keys(encryptedBody.recipients).length !== members.rowCount || members.rows.some(member => !encryptedBody.recipients[member.userId])) return reply.code(400).send({ error: 'The encrypted message must include every conversation member.' });
+  const envelopeError = await validateMessageEnvelope(request.user.id, conversationId, encryptedBody);
+  if (envelopeError) return reply.code(400).send({ error: envelopeError });
+  const { rows: members } = await pool.query('SELECT user_id AS "userId" FROM conversation_members WHERE conversation_id=$1', [conversationId]);
+  const senderDeviceId = encryptedBody.version === 2 ? encryptedBody.senderDeviceId : 'legacy';
   if (mediaKey) await assertUploadedMedia(request.user.id, mediaKey, 'message', 15_000_000);
-  const saved = await pool.query('INSERT INTO messages(conversation_id,sender_id,body,media_key,encrypted_body) VALUES($1,$2,\'\',$3,$4) RETURNING id,body,encrypted_body AS "encryptedBody",media_key AS "mediaKey",created_at AS "createdAt"', [conversationId, request.user.id, mediaKey, encryptedBody]);
+  const saved = await pool.query('INSERT INTO messages(conversation_id,sender_id,sender_device_id,body,media_key,encrypted_body) VALUES($1,$2,$3,\'\',$4,$5) RETURNING id,body,encrypted_body AS "encryptedBody",sender_device_id AS "senderDeviceId",media_key AS "mediaKey",created_at AS "createdAt"', [conversationId, request.user.id, senderDeviceId, mediaKey, encryptedBody]);
   const message = { ...saved.rows[0], conversationId, mediaUrl: mediaKey ? await privateMediaUrl(mediaKey) : null, senderId: request.user.id };
-  for (const member of members.rows) {
+  for (const member of members) {
     sendToUser(member.userId, { type: 'message.new', conversationId, message });
     if (member.userId !== request.user.id) {
       const notification = await pool.query('INSERT INTO notifications(recipient_id,actor_id,kind) VALUES($1,$2,\'message\') RETURNING id,kind,created_at AS "createdAt"', [member.userId, request.user.id]);
@@ -455,12 +604,13 @@ app.get('/api/realtime', { websocket: true }, async (socket, request) => {
       if (!(await assertConversationMember(userId, message.conversationId))) return socket.send(JSON.stringify({ type: 'error', error: 'Conversation not found.' }));
       const encryptedBody = message.encryptedBody;
       const mediaKey = typeof message.mediaKey === 'string' ? message.mediaKey : null;
-      if (typeof encryptedBody !== 'object' || encryptedBody?.version !== 1 || !encryptedBody.recipients || typeof encryptedBody.recipients !== 'object' || JSON.stringify(encryptedBody).length > 50_000) return socket.send(JSON.stringify({ type: 'error', error: 'Messages must use a supported encrypted format.' }));
-      const members = await pool.query('SELECT user_id AS "userId" FROM conversation_members WHERE conversation_id=$1', [message.conversationId]);
-      if (Object.keys(encryptedBody.recipients).length !== members.rowCount || members.rows.some(member => !encryptedBody.recipients[member.userId])) return socket.send(JSON.stringify({ type: 'error', error: 'The encrypted message must include every conversation member.' }));
+      const envelopeError = await validateMessageEnvelope(userId, message.conversationId, encryptedBody);
+      if (envelopeError) return socket.send(JSON.stringify({ type: 'error', error: envelopeError }));
+      const { rows: members } = await pool.query('SELECT user_id AS "userId" FROM conversation_members WHERE conversation_id=$1', [message.conversationId]);
+      const senderDeviceId = encryptedBody.version === 2 ? encryptedBody.senderDeviceId : 'legacy';
       if (mediaKey) await assertUploadedMedia(userId, mediaKey, 'message', 15_000_000);
       if (!mediaKey && !JSON.stringify(encryptedBody).length) return;
-      const saved = await pool.query('INSERT INTO messages(conversation_id,sender_id,body,media_key,encrypted_body) VALUES($1,$2,\'\',$3,$4) RETURNING id,body,encrypted_body AS "encryptedBody",media_key AS "mediaKey",created_at AS "createdAt"', [message.conversationId, userId, mediaKey, encryptedBody]);
+      const saved = await pool.query('INSERT INTO messages(conversation_id,sender_id,sender_device_id,body,media_key,encrypted_body) VALUES($1,$2,$3,\'\',$4,$5) RETURNING id,body,encrypted_body AS "encryptedBody",sender_device_id AS "senderDeviceId",media_key AS "mediaKey",created_at AS "createdAt"', [message.conversationId, userId, senderDeviceId, mediaKey, encryptedBody]);
       const event = { type: 'message.new', conversationId: message.conversationId, message: { ...saved.rows[0], conversationId: message.conversationId, mediaUrl: mediaKey ? await privateMediaUrl(mediaKey) : null, senderId: userId } };
       for (const member of members.rows) {
         sendToUser(member.userId, event);
@@ -502,5 +652,6 @@ async function seedCuratedFeed() {
   }
 }
 await pool.query(await readFile(join(here, '../sql/schema.sql'), 'utf8'));
+if (adminEmails.size) await pool.query('UPDATE users SET is_admin=TRUE WHERE lower(email)=ANY($1::text[])', [[...adminEmails]]);
 await seedCuratedFeed();
 await app.listen({ port: Number(process.env.PORT || 4000), host: '0.0.0.0' });

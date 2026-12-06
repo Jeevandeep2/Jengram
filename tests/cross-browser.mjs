@@ -9,7 +9,8 @@ const chrome = await chromium.launch({ headless: true, executablePath: chromiumP
 const edge = await chromium.launch({ headless: true, executablePath: edgePath, args: ['--no-sandbox'] });
 const chromePage = await chrome.newPage();
 const edgePage = await edge.newPage();
-for (const [name, page] of [['Chrome', chromePage], ['Edge', edgePage]]) {
+const secondChromeDevice = await chrome.newPage();
+for (const [name, page] of [['Chrome', chromePage], ['Edge', edgePage], ['Chrome second device', secondChromeDevice]]) {
   page.on('dialog', async dialog => { console.error(`${name} dialog: ${dialog.message()}`); await dialog.accept(); });
   page.on('pageerror', error => console.error(`${name} page error: ${error.message}`));
   page.on('console', message => { if (message.type() === 'error') console.error(`${name} console error: ${message.text()}`); });
@@ -21,7 +22,7 @@ const people = [
 ].map(person => ({ ...person, password: 'Jengram-cross-browser-2026!' }));
 
 async function register(page, person) {
-  await page.goto(origin);
+  await page.goto(origin, { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Create an account' }).click();
   await page.locator('input[name="displayName"]').fill(person.name);
   await page.locator('input[name="username"]').fill(person.username);
@@ -85,28 +86,60 @@ try {
   await edgePage.locator('.connection-state.connected').waitFor({ timeout: 10000 });
 
   const message = `Chrome to Edge ${tag}`;
-  await chromePage.locator('.chat-composer input[placeholder="Write a message…"]').fill(message);
+  await chromePage.locator('.chat-composer input[aria-label="Write a message"]').fill(message);
   await chromePage.getByRole('button', { name: 'Send message' }).click();
   await edgePage.locator('.chat-messages .message-bubble p').filter({ hasText: message }).waitFor({ timeout: 10000 });
   const storedMessage = await chromePage.evaluate(async conversationId => { const r = await fetch(`/api/conversations/${conversationId}/messages`, { credentials: 'include' }); return (await r.json()).messages.at(-1); }, apiIdentity.conversationId);
   assert.equal(storedMessage.body, '', 'API and database history must not expose message plaintext');
-  assert.equal(storedMessage.encryptedBody?.version, 1, 'message history should contain encrypted v1 envelopes');
+  assert.equal(storedMessage.encryptedBody?.version, 2, 'message history should contain multi-device encrypted v2 envelopes');
 
   const reply = `Edge to Chrome ${tag}`;
-  await edgePage.locator('.chat-composer input[placeholder="Write a message…"]').fill(reply);
+  await edgePage.locator('.chat-composer input[aria-label="Write a message"]').fill(reply);
   await edgePage.getByRole('button', { name: 'Send message' }).click();
   await chromePage.locator('.chat-messages .message-bubble p').filter({ hasText: reply }).waitFor({ timeout: 10000 });
   await edgePage.locator('input[type=\"file\"]').setInputFiles('apps/api/demo-media/alpine-dawn.jpg');
-  await edgePage.locator('.chat-composer input[placeholder=\"Write a message…\"]').fill(`Encrypted photo ${tag}`);
+  await edgePage.locator('.chat-composer input[aria-label=\"Write a message\"]').fill(`Encrypted photo ${tag}`);
   await edgePage.getByRole('button', { name: 'Send message' }).click();
   await chromePage.locator('.chat-messages .message-bubble p').filter({ hasText: `Encrypted photo ${tag}` }).waitFor({ timeout: 10000 });
   await chromePage.locator('.chat-messages .message-bubble img').last().waitFor({ timeout: 10000 });
   const decryptedPhoto = await chromePage.locator('.chat-messages .message-bubble img').last().evaluate(image => image.complete && image.naturalWidth > 0);
   assert.equal(decryptedPhoto, true, 'encrypted image attachments should decrypt on the recipient device');
 
+  await secondChromeDevice.goto(origin);
+  await secondChromeDevice.locator('input[name="email"]').fill(people[0].email);
+  await secondChromeDevice.locator('input[name="password"]').fill(people[0].password);
+  await secondChromeDevice.getByRole('button', { name: 'Sign in' }).click();
+  await secondChromeDevice.getByRole('heading', { name: `Good to see you, ${people[0].name.split(' ')[0]}` }).waitFor({ timeout: 15000 });
+  await secondChromeDevice.goto(`${origin}/messages?conversation=${apiIdentity.conversationId}`);
+  await secondChromeDevice.locator('.connection-state.connected').waitFor({ timeout: 10000 });
+  await secondChromeDevice.waitForFunction(async ({ conversationId, userId }) => {
+    const response = await fetch(`/api/conversations/${conversationId}/keys`, { credentials: 'include' });
+    const data = await response.json();
+    return data.keys.filter(item => item.userId === userId && item.publicKey).length >= 2;
+  }, { conversationId: apiIdentity.conversationId, userId: apiIdentity.profileId }, { timeout: 15000 });
+  const encryptedBackup = await chromePage.evaluate(async () => (await (await fetch('/api/messages/key-backup', { credentials: 'include' })).json()).backup);
+  assert.equal(encryptedBackup?.kdf, 'PBKDF2-SHA-256');
+  assert.ok(encryptedBackup?.ciphertext && !('privateKey' in encryptedBackup), 'the server should only hold the password-encrypted key backup');
+  try { await secondChromeDevice.locator('.chat-messages').getByText(message).waitFor({ timeout: 10000 }); }
+  catch (error) {
+    console.error('Second-device diagnostic:', await secondChromeDevice.locator('body').innerText());
+    const history = await secondChromeDevice.evaluate(async conversationId => (await (await fetch(`/api/conversations/${conversationId}/messages`, { credentials: 'include' })).json()).messages, apiIdentity.conversationId);
+    console.error('Second-device history diagnostic:', JSON.stringify(history.map(row => ({ id: row.id, senderDeviceId: row.senderDeviceId, envelopeVersion: row.encryptedBody?.version, recoveryEnvelope: Boolean(row.deviceEnvelopes?.recovery), encryptedForDevices: Object.keys(row.encryptedBody?.recipients || {}) }))));
+    throw error;
+  }
+  const recoveredImage = await secondChromeDevice.locator('.chat-messages .message-bubble img').last().evaluate(image => image.complete && image.naturalWidth > 0);
+  assert.equal(recoveredImage, true, 'the second device should recover the existing conversation and image key');
+  const multiDeviceMessage = `Edge to both Chrome devices ${tag}`;
+  await edgePage.locator('.chat-composer input[aria-label="Write a message"]').fill(multiDeviceMessage);
+  await edgePage.getByRole('button', { name: 'Send message' }).click();
+  await chromePage.locator('.chat-messages .message-bubble p').filter({ hasText: multiDeviceMessage }).waitFor({ timeout: 10000 });
+  await secondChromeDevice.locator('.chat-messages .message-bubble p').filter({ hasText: multiDeviceMessage }).waitFor({ timeout: 10000 });
+  assert.equal(await secondChromeDevice.locator('.chat-messages .message-bubble p').filter({ hasText: multiDeviceMessage }).innerText(), multiDeviceMessage);
+
   await chromePage.setViewportSize({ width: 390, height: 844 });
   await chromePage.goto(origin);
   await chromePage.locator('.post-card').first().waitFor({ timeout: 10000 });
+  await chromePage.waitForFunction(() => [...document.querySelectorAll('.post-card .post-media img')].filter(image => image.complete && image.naturalWidth > 0).length >= 4, { timeout: 20000 });
   const mobileFeed = await chromePage.evaluate(() => ({
     width: innerWidth,
     documentWidth: document.documentElement.scrollWidth,
@@ -140,7 +173,7 @@ try {
     result: 'PASS',
     browsers: ['Google Chrome', 'Microsoft Edge'],
     users: people.map(({ username }) => username),
-    checks: ['independent account registration', 'friend discovery in Explore', 'following a discovered friend', 'notification sound generated for a realtime follow event', 'one-to-one conversation creation', 'Chrome-to-Edge realtime message', 'Edge-to-Chrome realtime reply', 'encrypted message history hides plaintext', 'encrypted image sharing and recipient decryption', 'four discoverable Reels with posters and viewer playback', 'eight curated feed items and four loaded photos', 'mobile feed and navigation at 390px without horizontal overflow', 'notification sound preference persists on mobile', 'desktop layout without horizontal overflow'],
+    checks: ['independent account registration', 'friend discovery in Explore', 'following a discovered friend', 'notification sound generated for a realtime follow event', 'one-to-one conversation creation', 'Chrome-to-Edge realtime message', 'Edge-to-Chrome realtime reply', 'encrypted message history hides plaintext', 'encrypted image sharing and recipient decryption', 'password-encrypted key backup', 'same account login on a second device', 'second-device recovery of previous message history and images', 'realtime encrypted delivery to both devices for one account', 'four discoverable Reels with posters and viewer playback', 'eight curated feed items and four loaded photos', 'mobile feed and navigation at 390px without horizontal overflow', 'notification sound preference persists on mobile', 'desktop layout without horizontal overflow'],
     mobileFeed,
   }, null, 2));
 } finally {

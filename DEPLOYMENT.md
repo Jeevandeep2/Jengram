@@ -73,11 +73,12 @@ NEXT_WEB_PORT=8081
 NEXT_WEB_ORIGIN=https://social.mydomain.com
 NEXT_COOKIE_SECURE=true
 NEXT_STORAGE_DRIVER=local
+ADMIN_EMAILS=jeevandeepk260@gmail.com
 ```
 
 Generate a database password using `openssl rand -hex 32` and paste its output. Hex characters avoid URL parsing issues in the Compose `DATABASE_URL`. Do not put the secret in GitHub, a screenshot, or this guide. Keep `.env.next` on the VPS only.
 
-The single allowed web origin must match the public scheme and host exactly. For example, use `https://social.mydomain.com`, with no trailing slash. `NEXT_COOKIE_SECURE=true` is required for production HTTPS cookies. Leave the registration limit at its default of 8 per hour; do not copy the elevated local test setting.
+The allowed web origin must match the public scheme and host exactly. For example, use `https://social.mydomain.com`, with no trailing slash. This same-origin deployment serves API requests and WebSockets under `/api` on that host, so the browser session cookie remains first-party; the API's CORS and state-changing Origin allowlist use this exact origin. `NEXT_COOKIE_SECURE=true` is required for production HTTPS cookies. `ADMIN_EMAILS` grants dashboard-only access to the listed normalized email accounts; keep it limited to the owner. On API startup, existing accounts matching this list are granted the admin role without changing their password or other records. Leave the registration limit at its default of 8 per hour; do not copy the elevated local test setting.
 
 Validate the Compose configuration and start the stack:
 

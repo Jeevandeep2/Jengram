@@ -1,6 +1,6 @@
 # Jengram Next feature gap report
 
-Date: 2026-12-05  
+Date: 2026-12-06
 Target: public Instagram web experience, compared with the isolated Jengram Next branch.  
 REA evidence: Instagram public capture `ev_2a49c20ef284ef4dd67a828b68769f87f48ab9aec36f071cf7d4abce3a2c91c0`; original Jengram source analysis `ev_bbf35cf75b2934c895df5bc375bae55d792c68cad3701cc240a771618e8c26d2`; original Jengram login capture `ev_b1b0e8228dcc4c4a6123e909a0b36e1f83dba411668cd03b181f71fad362950e`.
 
@@ -20,13 +20,13 @@ REA could inspect Instagram's logged-out landing/login experience, including its
 | Explore | Discovery grid, people, media filters | **Implemented** | Search people, filter photo/video grid, preview reels, follow profile navigation. Search does not index captions/hashtags/locations. |
 | Search | People and content discovery | **Partial** | People search is persistent and debounced; no hashtag, audio, location, or caption search. |
 | Likes and comments | Persistent post reactions and discussion | **Implemented** | Database-backed toggles, comments, counts, and notifications. No nested replies, comment likes, or moderation queue. |
-| Saves | Private saved collection | **Implemented in Next** | Added persistence and Saved screen. Need final runtime verification. |
-| Sharing | Share posts and media | **Implemented in Next** | Copies a direct `/post/:id` link with prompt fallback; private post endpoint checks viewer access. Need final runtime verification. |
-| Follow / unfollow | Follow graph and private-account requests | **Implemented in Next** | Private profiles create requests; accept/decline actions appear in notifications. Need final runtime verification. |
-| Profiles | Profile, bio, avatar, posts, counts | **Implemented** | Profile edits, image upload, post grid, follow and message actions. No tagged posts or highlights. |
-| Messaging | Real-time inbox, history, attachments | **Partial** | Direct conversations, WebSocket delivery, persisted history, encrypted text/image envelopes, send acknowledgement and draft retention. Experimental E2EE is not audited and has no multi-device key recovery, forward secrecy/ratchet, or key transparency. No groups, voice/video calls, read receipts, or editing. |
-| Notifications | Follows, post reactions, messages | **Implemented** | Persistent notifications and live socket updates; private follow request decisions added in Next. Push notifications outside the open site are not implemented. |
-| Settings / privacy | Account visibility and controls | **Partial** | Next adds private-account control and access checks for profiles, explore, saves, and post deep links. No block/mute, data export, session management, or account deletion controls. |
+| Saves | Private saved collection | **Implemented in Next** | E2E verified persistence and Saved screen. |
+| Sharing | Share posts and media | **Implemented in Next** | Copies a direct `/post/:id` link with prompt fallback; private post endpoint checks viewer access. E2E verified. |
+| Follow / unfollow | Follow graph and private-account requests | **Implemented in Next** | E2E verified public follow/unfollow and private request creation, acceptance, rejection, and resulting relationship state. |
+| Profiles | Profile, bio, avatar, posts, counts | **Implemented** | Profile edits include name, bio, website, avatar; post grid and paged follower/following lists have working relationship controls. E2E verified. No tagged posts or highlights. |
+| Messaging | Real-time inbox, history, attachments | **Partial** | Responsive direct conversations, peer handles, WebSocket delivery, persisted history, unread counts/read state, encrypted text/image envelopes, and send acknowledgement/draft retention are E2E verified. Experimental E2EE is not audited and has no multi-device key recovery, forward secrecy/ratchet, or key transparency. No groups, voice/video calls, or message editing. |
+| Notifications | Follows, post reactions, messages | **Implemented** | Persistent notifications, live socket updates, handle identification, request accept/decline, and request deduplication. Push notifications outside the open site are not implemented. |
+| Settings / privacy | Account visibility and controls | **Partial** | Private-account control and access checks for profiles, connection lists, explore, saves, post deep links, chat history, and message media. No block/mute, data export, session management, or account deletion controls. |
 | Uploads / storage | Photo and video publication | **Implemented** | Authenticated, user-scoped upload validation with local storage for this stack and optional S3-compatible configuration. No media transcoding/CDN pipeline or automated content moderation. |
 | Accessibility / polish | Keyboard, labels, empty/loading/error states | **Partial** | Existing labels and responsive layouts; added alert/ack states for message send and settings. Needs formal accessibility audit and screen-reader/device validation. |
 

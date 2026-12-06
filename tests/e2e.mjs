@@ -16,12 +16,13 @@ const fourth = await d.newPage();
 const tag = randomUUID().replaceAll('-', '').slice(0, 8);
 const alice = { name: 'Maya Demo', username: `demo_maya_${tag}`, email: `maya.demo.${tag}@example.test`, password: 'Jengram-demo-2026!' };
 const noah = { name: 'Noah Demo', username: `demo_noah_${tag}`, email: `noah.demo.${tag}@example.test`, password: 'Jengram-demo-2026!' };
+const iris = { name: 'Iris Demo', username: `demo_iris_${tag}`, email: `iris.demo.${tag}@example.test`, password: 'Jengram-demo-2026!' };
 const png = { name: 'moment.jpg', mimeType: 'image/jpeg', buffer: await readFile(new URL('../apps/api/demo-media/alpine-dawn.jpg', import.meta.url)) };
 const results = [];
 let succeeded = false;
 function record(label) { results.push(`PASS ${label}`); console.log(`PASS ${label}`); }
 async function loginOrRegister(page, person) {
-  await page.goto(origin);
+  await page.goto(origin, { waitUntil: 'domcontentloaded' });
   await page.locator('input[name="email"]').fill(person.email);
   await page.locator('input[name="password"]').fill(person.password);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -40,6 +41,10 @@ async function loginOrRegister(page, person) {
 try {
   await loginOrRegister(first, alice); record('account A registration/login and authenticated feed');
   await loginOrRegister(second, noah); record('account B registration/login in an independent browser context');
+  await loginOrRegister(third, iris); record('account C registration/login for independent follow-request checks');
+  const regularUserAdminStatus = await first.evaluate(async () => (await fetch('/api/admin/overview', { credentials: 'include' })).status);
+  if (regularUserAdminStatus !== 403) throw new Error(`Non-admin account should receive 403 from the admin API; got ${regularUserAdminStatus}`);
+  record('admin engagement endpoint rejects a regular account');
 
   const peerKeysReady = await first.evaluate(async username => {
     const wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
@@ -67,8 +72,11 @@ try {
   await avatarUpload;
   const profileBio = `Browser check ${tag}`;
   await first.locator('.modal-card textarea[name="bio"]').fill(profileBio);
+  const profileWebsite = `https://example.test/${tag}`;
+  await first.locator('.modal-card input[name="website"]').fill(profileWebsite);
   await first.getByRole('button', { name: 'Save changes' }).click();
   await first.locator('.profile-bio').getByText(profileBio).waitFor({ timeout: 10000 });
+  await first.locator('.profile-website').filter({ hasText: `example.test/${tag}` }).waitFor({ timeout: 5000 });
   const avatarImage = first.locator('.profile-top .avatar img');
   await avatarImage.waitFor({ timeout: 5000 });
   await avatarImage.evaluate(image => image.decode());
@@ -116,6 +124,20 @@ try {
   await first.locator('.profile-name-row').getByRole('button', { name: 'Following', exact: true }).waitFor({ timeout: 5000 });
   record('account A unfollows and follows account B again');
 
+  await first.goto(`${origin}/profile/${alice.username}`);
+  await first.locator('.profile-stat-button').nth(1).click();
+  const followingList = first.locator('.connection-list');
+  await followingList.getByText(`@${noah.username}`).waitFor();
+  await followingList.getByRole('button', { name: 'Following', exact: true }).click();
+  await followingList.getByRole('button', { name: 'Follow', exact: true }).waitFor();
+  await followingList.getByRole('button', { name: 'Follow', exact: true }).click();
+  await followingList.getByRole('button', { name: 'Following', exact: true }).waitFor();
+  await first.locator('.modal-card>header .icon-button').click();
+  await first.goto(`${origin}/profile/${noah.username}`);
+  await first.locator('.profile-stat-button').nth(0).click();
+  await first.locator('.connection-row').filter({ hasText: alice.username }).getByRole('button', { name: 'You', exact: true }).waitFor();
+  record('profile follower/following totals open real lists with working follow controls');
+
   await second.getByRole('button', { name: 'Create', exact: true }).click();
   await second.locator('.compose-form input[type="file"]').setInputFiles(png);
   await second.locator('.caption-label textarea').fill(`A little hello ${tag}`);
@@ -161,13 +183,22 @@ try {
   await first.locator('.profile-name-row').getByRole('button', { name: 'Follow', exact: true }).waitFor();
   await first.locator('.profile-name-row').getByRole('button', { name: 'Follow', exact: true }).click();
   await first.locator('.profile-name-row').getByRole('button', { name: 'Requested', exact: true }).waitFor();
+  await third.goto(`${origin}/profile/${noah.username}`);
+  await third.locator('.profile-name-row').getByRole('button', { name: 'Follow', exact: true }).click();
+  await third.locator('.profile-name-row').getByRole('button', { name: 'Requested', exact: true }).waitFor();
   await first.getByRole('heading', { name: 'This account is private' }).waitFor();
   await second.goto(`${origin}/notifications`);
-  await second.getByRole('button', { name: 'Accept', exact: true }).click();
+  const irisRequest = second.locator('.notification-row').filter({ hasText: iris.username }).filter({ hasText: 'requested to follow you' });
+  await irisRequest.getByRole('button', { name: 'Decline', exact: true }).click();
+  await irisRequest.waitFor({ state: 'detached' });
+  await third.goto(`${origin}/profile/${noah.username}`);
+  await third.locator('.profile-name-row').getByRole('button', { name: 'Follow', exact: true }).waitFor();
+  const aliceRequest = second.locator('.notification-row').filter({ hasText: alice.username }).filter({ hasText: 'requested to follow you' });
+  await aliceRequest.getByRole('button', { name: 'Accept', exact: true }).click();
   await first.goto(`${origin}/profile/${noah.username}`);
   await first.locator('.profile-name-row').getByRole('button', { name: 'Following', exact: true }).waitFor();
   await first.locator('.profile-grid').waitFor();
-  record('private profile hides posts, queues follow request, and owner approval restores access');
+  record('private profile hides posts; owners can accept and reject follow requests');
 
   await first.goto(`${origin}/profile/${noah.username}`);
   await first.getByRole('button', { name: 'Message', exact: true }).click();
@@ -175,7 +206,7 @@ try {
   await second.goto(`${origin}/profile/${alice.username}`);
   await second.getByRole('button', { name: 'Message', exact: true }).click();
   await second.locator('.connection-state.connected').waitFor({ timeout: 10000 });
-  await first.getByPlaceholder('Write a message…').fill(`Hello from ${tag}`);
+  await first.getByRole('textbox', { name: 'Write a message' }).fill(`Hello from ${tag}`);
   await first.getByRole('button', { name: 'Send message' }).click();
   await second.locator('.chat-messages').getByText(`Hello from ${tag}`).waitFor({ timeout: 10000 });
   record('real-time one-to-one text delivery between independent browser sessions');
@@ -183,15 +214,38 @@ try {
   await first.locator('input[aria-label="Share an image"]').count().catch(()=>0);
   await first.locator('input[type="file"][accept^="image/jpeg"]').setInputFiles(png);
   await first.locator('.chat-messages .message-bubble img').last().waitFor();
-  await first.getByPlaceholder('Write a message…').fill('A photo for you');
+  await first.getByRole('textbox', { name: 'Write a message' }).fill('A photo for you');
   await first.getByRole('button', { name: 'Send message' }).click();
   await second.locator('.chat-messages .message-bubble p').filter({ hasText: 'A photo for you' }).last().waitFor({ timeout: 10000 });
   await second.locator('.chat-messages .message-bubble img').last().waitFor();
   await second.locator('.chat-messages .message-bubble img').last().evaluate(image => image.decode());
   record('private image upload and real-time image delivery between conversation members');
 
+  await second.goto(origin);
+  await first.locator('input[aria-label="Write a message"]').fill(`Unread test ${tag}`);
+  await first.getByRole('button', { name: 'Send message' }).click();
+  await second.locator('.side-nav .message-nav-dot').waitFor({ timeout: 10000 });
+  await second.goto(`${origin}/messages`);
+  await second.locator('.thread-unread-badge').waitFor({ timeout: 10000 });
+  await second.locator('.thread-item').filter({ hasText: alice.username }).click();
+  await second.waitForFunction(async () => (await (await fetch('/api/conversations/unread-count')).json()).count === 0, { timeout: 10000 });
+  record('unread conversation badges update live and clear after opening the chat');
+
+  await first.setViewportSize({ width: 390, height: 844 });
+  await first.locator('.chat-back').waitFor({ state: 'visible' });
+  if (!(await first.locator('button[aria-label="Share an image"]').isVisible())) throw new Error('The image-sharing control is hidden on mobile.');
+  const mobileWidth = await first.evaluate(() => ({ viewport: innerWidth, document: document.documentElement.scrollWidth }));
+  if (mobileWidth.document > mobileWidth.viewport) throw new Error(`Mobile chat overflows horizontally (${mobileWidth.document}px > ${mobileWidth.viewport}px).`);
+  await first.getByRole('button', { name: 'Back to conversations' }).click();
+  await first.locator('.messages-layout.inbox-open').waitFor();
+  await first.locator('.thread-item').filter({ hasText: noah.username }).click();
+  await first.locator('.messages-layout.chat-open').waitFor();
+  await first.setViewportSize({ width: 1440, height: 1000 });
+  record('mobile inbox and full-screen chat switch cleanly at 390px with image sharing available');
+
   const conversationId = new URL(first.url()).searchParams.get('conversation');
-  const privateImageUrl = await first.evaluate(async conversation => { const response = await fetch(`/api/conversations/${conversation}/messages`, { credentials: 'include' }); const data = await response.json(); return data.messages.at(-1).mediaUrl; }, conversationId);
+  const privateImageUrl = await first.evaluate(async conversation => { const response = await fetch(`/api/conversations/${conversation}/messages`, { credentials: 'include' }); const data = await response.json(); return data.messages.findLast(message => message.mediaKey)?.mediaUrl; }, conversationId);
+  if (!privateImageUrl) throw new Error('The conversation history did not return its encrypted image attachment URL.');
 
   await second.locator('.sidebar-user button[title="Log out"]').click();
   await second.locator('input[name="email"]').fill(noah.email);
@@ -200,8 +254,6 @@ try {
   await second.getByRole('heading', { name: 'Good to see you, Noah' }).waitFor();
   record('account B logout and login with persistent account credentials');
 
-  const iris = { name: 'Iris Demo', username: `demo_iris_${tag}`, email: `iris.demo.${tag}@example.test`, password: 'Jengram-demo-2026!' };
-  await loginOrRegister(third, iris);
   const forbiddenHistory = await c.request.get(`${origin}/api/conversations/${conversationId}/messages`);
   const forbiddenImage = await c.request.get(new URL(privateImageUrl, origin).toString());
   if (forbiddenHistory.status() !== 404 || forbiddenImage.status() !== 404) throw new Error(`Non-member access was not denied (history ${forbiddenHistory.status()}, image ${forbiddenImage.status()}).`);
@@ -242,7 +294,7 @@ try {
     await first.locator('.chat-header').getByText(/2 online/).waitFor({ timeout: 7000 });
     record('V2 online presence updates across group members');
 
-    await second.getByPlaceholder('Write a message…').fill(`group message ${tag}`);
+    await second.getByRole('textbox', { name: 'Write a message' }).fill(`group message ${tag}`);
     await first.locator('.typing-indicator').waitFor({ timeout: 5000 });
     record('V2 typing indicator reaches other group members');
     await second.getByRole('button', { name: 'Send message' }).click();

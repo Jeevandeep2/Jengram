@@ -154,3 +154,43 @@ The app currently uses PostgreSQL and local media storage (optional S3-compatibl
 - Against the active public URL, Playwright completed all 19 multi-account E2E checks after rebuilding the web container. This included independent registration, sign-in, sign-out/sign-in, profile editing, posts/comments, follow/privacy, media, stories, notifications, save/share, realtime encrypted text/image, and private-access denials. Cross-browser Chrome/Edge also passed all 14 checks against the public URL.
 - A focused public sign-in check received HTTP 200 from `/api/auth/login` and `/api/auth/me`; the browser held the session cookie with `Secure`, `HttpOnly`, and `SameSite=Lax` attributes. This validates the current allowed origin in this deployment. Opening a different host will fail until that host is valid and allowlisted.
 - Public latency exposed a comment-render race: an earlier GET comments response could overwrite a comment added while that GET was in flight. The UI now merges fetched comments by ID with current state, so the late response retains the newly added comment. Public E2E reproduced the failure before the fix and passed after it.
+
+
+## Messaging and profile audit follow-up - 2026-12-06
+
+- Fixed profile connection lists and profile website persistence; private-account access is checked before followers/following lists are returned. Suggested-user cards use the real follow/request API and update after success.
+- Fixed the notifications ID collision (notification ID had shadowed actor user ID) so follow-request accept/decline targets the correct account. Notifications identify actors by handle and display one active request per actor.
+- Added conversation last-read timestamps, unread totals/badges, and a member-checked mark-read route. The inbox shows peer handles; mobile chat uses a full-screen conversation pane with back navigation and image sharing visible at 390px.
+- Fixed shared-network login throttling: the rate limiter now runs after request parsing and includes normalized email for login buckets. A login check after repeated unrelated account sessions returned HTTP 200; API regression test verifies normalization and isolation.
+- Final local `npm run test:e2e` passed 23 checks. Final `npm run test:cross-browser` passed 14 checks in separate Chrome and Edge browser processes. Core E2E covered register/login/logout/re-login, profile/avatar/website editing, follower/following lists, public follow/unfollow, private requests accept/reject, story, post/like/comment/save/share/delete, real-time encrypted text and image delivery, unread state, mobile inbox/chat at 390px, and denial of conversation history and private image access to a non-member. Cross-browser suite additionally checked Reels/feed previews, sound preference path, decrypted image, and mobile 390px and desktop 1440px without overflow. Both suites used local Docker on one host.
+- Final known limitation: device/browser contexts on one machine do not establish physical-device or external-network reliability. E2EE is experimental and single-device; no independent cryptographic audit or recovery/ratchet exists. Production hosting, managed DB, custom domain, and durable storage are not configured.
+- Current REA selected-source evidence: parent `ev_c06cfd8435025cb197ad5d4f18d98ba09dc8d3f58e0df8c3236cd491f09ac4b1`; summary `ev_a495f4c2c5d245971d546bc524d9b88dce6a6a5ce14bcb2983620f9c3ab96460`. Four JS files parsed with no syntax errors. Coverage is partial with 12 files outside scope, 12 application unknowns, and 7,254 semantic unknowns. Do not describe this source analysis as runtime proof or as a comprehensive Instagram audit.
+
+## Device recovery, admin and deployment audit (2026-12-06)
+
+### Fixed and implemented
+
+- Fixed conversation history decryption on device sign-in and made auth wait until key provisioning/recovery completes.
+- Per-device ECDH keys now coexist with the migrated legacy key. A recovery key is backed up only as a password-derived PBKDF2-SHA-256/AES-GCM encrypted blob; no plaintext private key is stored server-side. Existing decryptable messages are copied to the recovery identity using encrypted per-message envelopes.
+- Second-device test verified prior text and encrypted image recovery, plus realtime message delivery to both signed-in devices.
+- Admin login is scoped to `jeevandeepk260@gmail.com` via `ADMIN_EMAILS`; database check found its existing account and `is_admin=true`. Admin dashboard and protected endpoints show aggregate activity and per-user engagement counts without exposing emails or message bodies.
+
+### Test results
+
+- `npm test`: API 6/6 passed; web workspace has 0 unit tests.
+- `npm run build`: passed; API/web Docker images rebuilt; local API `/health`: `ok`.
+- `npm run test:e2e`: 24 checks passed across three separately registered accounts, including denial of admin metrics to a normal account. A separate admin smoke test verified authorized dashboard/metrics access and non-admin denial; its temporary test role was reverted.
+- `npm run test:cross-browser`: 18 checks passed using Chrome and Edge on this host, including the same account in two independent Chrome contexts, recovered encrypted history and image, real-time delivery to both, Reels, mobile at 390px and desktop at 1440px.
+- This is a local multi-context test, not a test on physically separate networks/devices.
+
+### REA
+
+REA selected-source semantic analysis parent `ev_2ee61c11427b81b013583bfc7c8f643ea6f04065c04b2bb177609e8bd7f623ae`; summary `ev_ef0b8525c2c5debdfcbe4dec442175781032d70d56e2e11c1b5101e47bc9dd78`; static route view `ev_de1956cbf51f834c9589e89c7833980f2a345085978af1fcb11dc78b00dcdd2f`. It parsed 5 key sources without syntax errors. Coverage is partial (11 other inventoried files not selected, 11 app graph unknowns, 9,284 semantic unknowns). Whole-directory analysis timed out on a generated JS bundle; partial record `ev_a072a0ab77491bd4824837ffa263143da049630171366f1ba3cceeb58bae0029`. Static routes/flows are not runtime proof.
+
+### Deployment blocker
+
+Local deployment works at `http://localhost:8082`, but the old `raw-briefs-spyware-posts.trycloudflare.com` hostname is expired. A permanent `jengram.vercel.app` or owned custom domain is not provisioned: no linked Vercel project, Vercel CLI/login, custom-domain/DNS access, managed database, or hosted media credentials are configured. The final HTTPS origin must be set in ignored `.env.next` / `NEXT_WEB_ORIGIN` before production release. The random Quick Tunnel cannot be renamed or relied on as a permanent public URL. No deployment/public-link success is claimed.
+
+Messaging remains experimental and has not been independently cryptographically audited; it has no ratchet/forward secrecy or key transparency. The existing original app and its separate DB/media remain untouched.
+
+Public test addendum (2026-12-06): A fresh temporary HTTPS Quick Tunnel `https://proposals-craps-dental-philip.trycloudflare.com` now forwards the isolated app; its exact origin was allowlisted and the API recreated. Public `/` and `/health` returned 200. The full 18-check Chrome/Edge suite passed through that HTTPS host, including cross-user login, real-time E2EE, image upload/decryption, same-account second-device recovery, feed/Reels media and mobile/desktop responsiveness. This is a short-lived Quick Tunnel on the development host, not a permanent branded deployment. The older `raw-briefs-spyware-posts.trycloudflare.com` remains NXDOMAIN. Permanent hosting and a `jengram` hostname remain unconfigured.

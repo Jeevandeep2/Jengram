@@ -32,6 +32,13 @@ test('rate limits are isolated by normalized route and HTTP method, not query or
   assert.equal(rateLimitKey({ ...base, routeOptions: undefined }), '203.0.113.8:GET:/api/conversations/one/messages');
 });
 
+test('login rate limits isolate accounts sharing one IP and normalize email addresses', () => {
+  const login = { ip: '203.0.113.8', method: 'POST', routeOptions: { url: '/api/auth/login' }, url: '/api/auth/login', body: { email: ' Friend@Example.com ' } };
+  assert.equal(rateLimitKey(login), '203.0.113.8:POST:/api/auth/login:friend@example.com');
+  assert.equal(rateLimitKey({ ...login, body: { email: 'friend@example.com' } }), rateLimitKey(login));
+  assert.notEqual(rateLimitKey(login), rateLimitKey({ ...login, body: { email: 'other@example.com' } }));
+});
+
 test('uploads enforce file type, size, and user-scoped keys', async () => {
   const user = randomUUID();
   const upload = await presignUpload(user, { contentType: 'image/png', purpose: 'post', size: 68 });
