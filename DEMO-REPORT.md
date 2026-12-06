@@ -212,3 +212,7 @@ The updated About page was also opened through the current temporary HTTPS Quick
 - Play Store release status: **not ready to upload**. This project currently has no Android wrapper, Java runtime, Android SDK/`adb`, signed Android App Bundle, or permanent HTTPS production origin. Google Play developer access and required listing/privacy/data-safety/signing steps are also not configured. Existing temporary tunnels are not a reliable release URL.
 
 The recovery banner cannot recreate plaintext when every device holding the original private key is lost and no recovery envelope exists. In that case the sender or recipient must use a device that still has the local key; the server intentionally does not possess message decryption keys.
+
+## Temporary public URL replacement (2026-12-06)
+
+The expired `proposals-craps-dental-philip.trycloudflare.com` returned NXDOMAIN. A new temporary Quick Tunnel is available at `https://cover-evident-beer-pacific.trycloudflare.com`. Public `/` and `/health` returned HTTP 200. The new origin is in the local ignored `.env.next` allowlist; the Next API was recreated without removing database or media volumes. An unauthenticated `/api/auth/me` returned the expected 401 with the new origin's CORS allow header. This URL is temporary and depends on the tunnel process and this machine; a permanent branded domain and production deployment remain outstanding.

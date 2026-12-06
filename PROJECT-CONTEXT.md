@@ -182,3 +182,10 @@ A new Cloudflare Quick Tunnel is forwarding the isolated Next deployment at `htt
 - Latest `npm test` passed API 6/6 (web unit suite has 0 tests); latest Vite production build passed. Docker web image rebuilt; isolated API health returned HTTP 200. E2E passed 26 checks after the recovery notice edits; Chrome/Edge passed its 18 existing checks plus the added legacy-recovery scenario.
 - REA re-analysis of `src/e2ee.js` and `src/App.jsx`: parent Evidence `ev_caf26b6b2202da0e5cdbeafe18efdb65ba871a7ce05d88e359acd6c61550647a`, summary Evidence `ev_fb5ab407c7ec6a2ad52195d8defb9280ca0432d96651d1fff9cb89f9b088c065`. Both selected JS sources parsed with zero syntax failures. Coverage remains partial: seven inventoried files were not analyzed, seven app-graph unknowns and 5,598 semantic unknowns remain; this is static analysis, while browser suites are runtime evidence.
 - Play Store packaging is not ready in this checkout: there is no Android/Capacitor project, no Java runtime, no Android SDK/`adb`, and no signed AAB. Permanent HTTPS hosting/domain, Google Play developer access, store listing/privacy/data-safety materials, and release signing remain external requirements. Do not call the web app Play Store-ready until a native package is built and those release requirements are completed.
+
+## Replacement temporary public tunnel (2026-12-06)
+
+- The previous `proposals-craps-dental-philip.trycloudflare.com` returned NXDOMAIN. A new Quick Tunnel currently forwards `https://cover-evident-beer-pacific.trycloudflare.com` to the isolated app at `localhost:8082`.
+- Updated ignored `.env.next` `NEXT_WEB_ORIGIN` to allow this origin alongside `http://localhost:8082`; recreated only the Next API container. Database and media volumes were preserved.
+- Verified public `/` and `/health` respond HTTP 200. `/api/auth/me` without a session returns 401 as expected and includes `Access-Control-Allow-Origin: https://cover-evident-beer-pacific.trycloudflare.com`, confirming the new origin is allowed.
+- This is another temporary, unbranded Quick Tunnel tied to this machine/process; it can expire or change and is not a permanent production URL.
