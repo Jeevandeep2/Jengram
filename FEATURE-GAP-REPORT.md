@@ -67,3 +67,7 @@ The checklist has 15 core areas: Feed, Stories, Reels, Explore, Search, Profiles
 - Messaging: no full multi-device key recovery, ratchet/forward secrecy, calls, or audited E2EE; additional advanced/group features depend on the version tested.
 - Settings: limited privacy controls; account export/deletion, block/mute, and session/device management remain incomplete.
 - Production: this branch is PostgreSQL + local media/optional S3-compatible adapter; Supabase is not implemented or configured. Stable domain, managed hosting/database/media credentials remain deployment prerequisites.
+
+### Live deployment login check (2026-12-06)
+
+The previous Quick Tunnel host no longer resolves. The active temporary URL `https://raw-briefs-spyware-posts.trycloudflare.com/` passed public multi-account E2E (19 checks), Chrome/Edge integration (14 checks), and direct session-cookie validation. A comment display race observed under tunnel latency was fixed and the 19 E2E checks passed afterward. These results are for the running temporary deployment; they do not create a permanent `jengram.trycloudflare.com` hostname or provide production uptime. A stable name needs an account-backed named tunnel and user-controlled domain. See `DEMO-REPORT.md`.
