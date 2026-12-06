@@ -9,6 +9,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { authenticate, cookieName, cookieOptions, createSessionToken, hashPassword, hashToken, requireSameOrigin, sessionExpiry, verifyPassword } from './auth.js';
+import { rateLimitKey } from './rate-limit.js';
 import { assertOwnedMedia, assertUploadedMedia, presignUpload, privateMediaUrl, mediaUrl, readLocalMedia, saveLocalUpload, ensureCuratedMedia, useS3 } from './storage.js';
 
 const { Pool } = pg;
@@ -19,7 +20,7 @@ const webOrigins = new Set((process.env.WEB_ORIGIN || 'http://localhost:5173').s
 
 await app.register(cookie);
 await app.register(cors, { origin: (origin, callback) => callback(null, !origin || webOrigins.has(origin)), credentials: true });
-await app.register(rateLimit, { max: Number(process.env.API_RATE_LIMIT_MAX || 240), timeWindow: '1 minute' });
+await app.register(rateLimit, { max: Number(process.env.API_RATE_LIMIT_MAX || 240), timeWindow: '1 minute', keyGenerator: rateLimitKey });
 app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
 await app.register(websocket, { options: { maxPayload: 65536 } });
 app.decorate('db', pool);

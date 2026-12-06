@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { hashPassword, verifyPassword, hashToken, createSessionToken, cookieOptions } from '../src/auth.js';
 import { assertOwnedMedia, assertUploadedMedia, presignUpload, readLocalMedia, saveLocalUpload } from '../src/storage.js';
+import { rateLimitKey } from '../src/rate-limit.js';
 
 test('passwords are salted and verify only the matching password', async () => {
   const one = await hashPassword('a-long-demo-password');
@@ -20,6 +21,15 @@ test('sessions are opaque and cookies are HttpOnly with SameSite protection', ()
   const options = cookieOptions();
   assert.equal(options.httpOnly, true);
   assert.equal(options.sameSite, 'lax');
+});
+
+test('rate limits are isolated by normalized route and HTTP method, not query or resource ID', () => {
+  const base = { ip: '203.0.113.8', method: 'GET', routeOptions: { url: '/api/conversations/:id/messages' }, url: '/api/conversations/one/messages?before=1' };
+  assert.equal(rateLimitKey(base), '203.0.113.8:GET:/api/conversations/:id/messages');
+  assert.equal(rateLimitKey({ ...base, url: '/api/conversations/two/messages?before=2' }), rateLimitKey(base));
+  assert.notEqual(rateLimitKey({ ...base, method: 'POST' }), rateLimitKey(base));
+  assert.notEqual(rateLimitKey({ ...base, routeOptions: { url: '/api/feed' } }), rateLimitKey(base));
+  assert.equal(rateLimitKey({ ...base, routeOptions: undefined }), '203.0.113.8:GET:/api/conversations/one/messages');
 });
 
 test('uploads enforce file type, size, and user-scoped keys', async () => {

@@ -45,3 +45,25 @@ The current HTTPS demo is [https://sheriff-electronic-tenant-nasa.trycloudflare.
 ## Brand asset
 
 `apps/web/public/jengram-mark.webp` is now used for the brand mark and favicon. The previous SVG was removed from the Next app. The asset was served publicly as `image/webp`; its public SHA-256 matches the local source file (`664629A7760DB49635FB08725018555BBD225CB627D0CCC3CF908605C3900B76`).
+## Audit refresh (2026-12-06)
+
+### Comparison basis and score
+
+REA captured Instagram's publicly reachable logged-out login page only (capture summary `ev_e18e333fecff5f7489df37947db1acbd3e59e131b071840bba880e73d34ff584`; parent `ev_ac86e523d702c2e5740576e22c4c86047a0f7fb87c92173daa3b01ef4c6096bc`). It showed the branded login/create-account entry, credential fields and public footer; authenticated Instagram screens were gated. Jengram login was captured at summary Evidence `ev_0bf558fc3f1fe53485f1d84320371cc849fa067bae10ce673ba393c31f3ddc46` (parent `ev_10cd440fb5ff1426dd968bbdf8cbba704be606d80e46586d24394c3e41a10eda`). REA source inspection is partial; see `DEMO-REPORT.md` for the analysis and five trace Evidence IDs.
+
+The checklist has 15 core areas: Feed, Stories, Reels, Explore, Search, Profiles, Follow, Likes, Comments, Saves, Sharing, Messaging, Notifications, Uploads, Settings. At this audit, 10 are marked implemented and 5 partial. Counting each partial as one-half gives **83.3% feature breadth** (12.5/15). This is a transparent checklist estimate, not a claim of 95% Instagram similarity, visual parity, or equivalent ranking/moderation scale.
+
+### Latest functional checks
+
+- Production build succeeds; API security suite is 5/5; current Playwright E2E is 19 checks; cross-browser suite is 14 checks in Chrome/Edge contexts. See `DEMO-REPORT.md` for scope and limits.
+- The cross-browser run found and the code fixed a shared-IP global rate-limit bucket that returned 429 during unrelated media/chat requests. Buckets now separate by route and method, with regression coverage.
+- Test contexts verified cross-account message delivery, encryption envelope persistence, image decryption, private content/chat denial, and mobile/desktop overflow. E2EE remains experimental and not independently audited.
+
+### Remaining priority gaps
+
+- Stories: replies, viewers, music/stickers, audience controls.
+- Reels: dedicated vertical swipe route, remix and audio catalogue.
+- Search: currently centered on people; caption/hashtag/location/audio discovery is incomplete.
+- Messaging: no full multi-device key recovery, ratchet/forward secrecy, calls, or audited E2EE; additional advanced/group features depend on the version tested.
+- Settings: limited privacy controls; account export/deletion, block/mute, and session/device management remain incomplete.
+- Production: this branch is PostgreSQL + local media/optional S3-compatible adapter; Supabase is not implemented or configured. Stable domain, managed hosting/database/media credentials remain deployment prerequisites.
