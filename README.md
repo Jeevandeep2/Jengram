@@ -2,6 +2,8 @@
 
 Jengram is an original, full-stack social app for sharing photo and video posts, following people, browsing an explore feed, posting 24-hour stories, and chatting privately in real time. It uses its own name, mark, interface, and implementation.
 
+The Settings → About Jengram page introduces creator Jeevandeep K, shares his professional interests and social profiles, explains the app’s mission, and links to starter-media credits.
+
 ## Run locally
 
 Requirements: Node.js 24+, npm 10+, and Docker Desktop (or a PostgreSQL 17 server). The included Compose database listens on `127.0.0.1:5433` so it can coexist with a local PostgreSQL service.

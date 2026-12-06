@@ -1,4 +1,4 @@
-# Jengram demo and verification report
+﻿# Jengram demo and verification report
 
 Date: 2026-12-05 (local time)
 
@@ -194,3 +194,11 @@ Local deployment works at `http://localhost:8082`, but the old `raw-briefs-spywa
 Messaging remains experimental and has not been independently cryptographically audited; it has no ratchet/forward secrecy or key transparency. The existing original app and its separate DB/media remain untouched.
 
 Public test addendum (2026-12-06): A fresh temporary HTTPS Quick Tunnel `https://proposals-craps-dental-philip.trycloudflare.com` now forwards the isolated app; its exact origin was allowlisted and the API recreated. Public `/` and `/health` returned 200. The full 18-check Chrome/Edge suite passed through that HTTPS host, including cross-user login, real-time E2EE, image upload/decryption, same-account second-device recovery, feed/Reels media and mobile/desktop responsiveness. This is a short-lived Quick Tunnel on the development host, not a permanent branded deployment. The older `raw-briefs-spyware-posts.trycloudflare.com` remains NXDOMAIN. Permanent hosting and a `jengram` hostname remain unconfigured.
+
+## About Jengram creator page (2026-12-06)
+
+Settings > About Jengram introduces creator Jeevandeep K (AI & Data Science Engineering Student, UVCE Bengaluru), his interests in AI, machine learning, data science, technology, innovation and entrepreneurship, plus Jengram's introduction, mission, version 1.0.0 and starter-media credits. The four supplied profile URLs open in safe new tabs. The responsive neon-on-dark page reuses the exact Jengram WebP logo and existing Lucide brand icons; no dependency was added.
+
+Verification: production build passed; API unit suite 6/6; E2E suite 26 checks passed, including About navigation, every URL/security attribute, media credits, responsive 390px layout and all existing core flows. Desktop screenshot visually reviewed.
+
+The updated About page was also opened through the current temporary HTTPS Quick Tunnel after sign-in; it showed all four social cards at 390px with no horizontal overflow. This check does not make that tunnel a permanent deployment.

@@ -45,6 +45,28 @@ try {
   const regularUserAdminStatus = await first.evaluate(async () => (await fetch('/api/admin/overview', { credentials: 'include' })).status);
   if (regularUserAdminStatus !== 403) throw new Error(`Non-admin account should receive 403 from the admin API; got ${regularUserAdminStatus}`);
   record('admin engagement endpoint rejects a regular account');
+  await first.goto(`${origin}/settings`);
+  await first.getByRole('link', { name: /About Jengram/ }).click();
+  await first.getByRole('heading', { name: 'About Jengram' }).waitFor();
+  const creatorSocialLinks = await first.locator('.creator-social-card').evaluateAll(links => links.map(link => ({ label: link.querySelector('small')?.textContent, href: link.href, target: link.target, rel: link.rel })));
+  const expectedSocialLinks = [
+    ['LinkedIn', 'https://linkedin.com/in/jeevandeep-k'],
+    ['GitHub', 'https://github.com/Jeevandeep2'],
+    ['YouTube', 'https://youtube.com/@trial4learn'],
+    ['Instagram', 'https://instagram.com/jeevandeepk260'],
+  ];
+  for (const [label, href] of expectedSocialLinks) {
+    if (!creatorSocialLinks.some(link => link.label === label && link.href === href && link.target === '_blank' && link.rel.includes('noopener') && link.rel.includes('noreferrer'))) throw new Error(`About page link setup is incorrect for ${label}`);
+  }
+  const mediaCredits = first.locator('.about-credit a');
+  if (await mediaCredits.getAttribute('href') !== 'https://github.com/Jeevandeep2/Jengram/blob/jengram-next/apps/api/demo-media/CREDITS.md' || await mediaCredits.getAttribute('target') !== '_blank' || !(await mediaCredits.getAttribute('rel')).includes('noopener')) throw new Error('About page media credit link is missing or unsafe.');
+  if (!(await first.getByText('AI & Data Science Engineering Student').count())) throw new Error('Creator role is missing on the About page.');
+  record('Settings About page shows creator details and all four safe external profile links');
+  await first.setViewportSize({ width: 390, height: 844 });
+  const aboutMobile = await first.evaluate(() => ({ width: innerWidth, documentWidth: document.documentElement.scrollWidth, cards: document.querySelectorAll('.creator-social-card').length }));
+  if (aboutMobile.width !== aboutMobile.documentWidth || aboutMobile.cards !== 4) throw new Error(`About page mobile layout is not responsive: ${JSON.stringify(aboutMobile)}`);
+  await first.setViewportSize({ width: 1440, height: 1000 });
+  record('About page fits a 390px mobile viewport without horizontal overflow');
 
   const peerKeysReady = await first.evaluate(async username => {
     const wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
