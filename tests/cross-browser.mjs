@@ -129,6 +129,111 @@ try {
   }
   const recoveredImage = await secondChromeDevice.locator('.chat-messages .message-bubble img').last().evaluate(image => image.complete && image.naturalWidth > 0);
   assert.equal(recoveredImage, true, 'the second device should recover the existing conversation and image key');
+
+  // Recreate a legacy v1 message whose recovery sidecar has not been written yet.
+  // The original browser retains its local legacy key; the second device must
+  // show actionable recovery guidance, then decrypt after that browser migrates it.
+  const legacyMessage = `Legacy recovery repair ${tag}`;
+  const peerUserId = await edgePage.evaluate(async () => (await (await fetch('/api/auth/me', { credentials: 'include' })).json()).user.id);
+  await chromePage.evaluate(async ({ conversationId, peerId, body }) => {
+    const me = await (await fetch('/api/auth/me', { credentials: 'include' })).json();
+    const keyList = await (await fetch(`/api/conversations/${conversationId}/keys`, { credentials: 'include' })).json();
+    const generated = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+    const privateJwk = await crypto.subtle.exportKey('jwk', generated.privateKey);
+    const publicKey = await crypto.subtle.exportKey('jwk', generated.publicKey);
+    const privateKey = await crypto.subtle.importKey('jwk', privateJwk, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify({ crv: publicKey.crv, kty: publicKey.kty, x: publicKey.x, y: publicKey.y })));
+    const fingerprint = [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, '0')).join('').match(/.{1,4}/g).join(' ');
+    let database;
+    await new Promise((resolve, reject) => {
+      const open = indexedDB.open('jengram-identity-v1', 1);
+      open.onsuccess = () => { database = open.result; resolve(); };
+      open.onerror = () => reject(open.error);
+    });
+    const record = await new Promise((resolve, reject) => {
+      const request = database.transaction('identities', 'readonly').objectStore('identities').get(`identity:${me.user.id}`);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    record.identities.push({ privateKey, publicKey, deviceId: 'legacy', userId: me.user.id });
+    record.recoveryBackfillDone = false;
+    await new Promise((resolve, reject) => {
+      const transaction = database.transaction('identities', 'readwrite');
+      transaction.objectStore('identities').put(record, `identity:${me.user.id}`);
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+    });
+    database.close();
+    const registered = await fetch('/api/messages/keys', { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deviceId: 'legacy', publicKey, fingerprint }) });
+    if (!registered.ok) throw new Error(`legacy key registration failed: ${await registered.text()}`);
+    async function envelope(recipientId, recipientKey) {
+      const ephemeral = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+      const peerPublicKey = await crypto.subtle.importKey('jwk', recipientKey, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+      const shared = await crypto.subtle.deriveBits({ name: 'ECDH', public: peerPublicKey }, ephemeral.privateKey, 256);
+      const salt = crypto.getRandomValues(new Uint8Array(16)); const iv = crypto.getRandomValues(new Uint8Array(12));
+      const info = `jengram-e2ee-v1|${conversationId}|${me.user.id}|${recipientId}`;
+      const material = await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']);
+      const key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt, info: new TextEncoder().encode(info) }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+      const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(info) }, key, new TextEncoder().encode(JSON.stringify({ body, attachment: null })));
+      const encode = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/g, '');
+      return { ephemeralPublicKey: await crypto.subtle.exportKey('jwk', ephemeral.publicKey), salt: encode(salt), iv: encode(iv), ciphertext: encode(ciphertext) };
+    }
+    const peerKey = keyList.keys.find(item => item.userId === peerId && item.deviceId === 'recovery');
+    if (!peerKey) throw new Error('peer recovery key not found');
+    const encryptedBody = { version: 1, recipients: {
+      [me.user.id]: await envelope(me.user.id, publicKey),
+      [peerId]: await envelope(peerId, peerKey.publicKey),
+    } };
+    const saved = await fetch(`/api/conversations/${conversationId}/messages`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ encryptedBody }) });
+    if (!saved.ok) throw new Error(`legacy message save failed: ${await saved.text()}`);
+  }, { conversationId: apiIdentity.conversationId, peerId: peerUserId, body: legacyMessage });
+
+  await secondChromeDevice.reload();
+  await secondChromeDevice.locator('.chat-messages').getByText('[This message predates this device or needs messaging recovery]').waitFor({ timeout: 10000 });
+  const recoveryUi = await secondChromeDevice.evaluate(() => ({ notice: document.querySelector('.message-recovery-notice')?.innerText || null, failedMessages: [...document.querySelectorAll('.message-bubble')].filter(node => node.innerText.includes('This message predates this device')).length }));
+  console.log('Recovery UI diagnostic:', JSON.stringify(recoveryUi));
+  await secondChromeDevice.locator('.message-recovery-notice button').click();
+  await secondChromeDevice.locator('.message-send-error').waitFor({ timeout: 15000 });
+  const recoveryGuidance = await secondChromeDevice.locator('.message-send-error').innerText();
+  console.log('Recovery action result:', recoveryGuidance);
+  if (recoveryGuidance.includes('Open this account')) {
+    assert.match(recoveryGuidance, /Open this account/);
+    await chromePage.evaluate(async () => {
+      const me = await (await fetch('/api/auth/me', { credentials: 'include' })).json();
+      const database = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('jengram-identity-v1', 1);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const transaction = database.transaction('identities', 'readwrite');
+      const store = transaction.objectStore('identities');
+      const record = await new Promise((resolve, reject) => {
+        const request = store.get(`identity:${me.user.id}`);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      record.identities = record.identities.filter(identity => identity.deviceId !== 'recovery');
+      record.recoveryBackfillDone = false;
+      store.put(record, `identity:${me.user.id}`);
+      await new Promise((resolve, reject) => { transaction.oncomplete = resolve; transaction.onerror = () => reject(transaction.error); });
+      database.close();
+    });
+    await chromePage.goto(`${origin}/messages?conversation=${apiIdentity.conversationId}`);
+    await chromePage.locator('.chat-messages').getByText(legacyMessage).waitFor({ timeout: 15000 });
+    assert.equal(await chromePage.locator('.error-box').filter({ hasText: 'Secure messaging setup failed' }).count(), 0, 'a restored old-device session should keep its local key usable without the password in memory');
+    await chromePage.locator('.sidebar-user button[title="Log out"]').click();
+    await chromePage.locator('input[name="email"]').fill(people[0].email);
+    await chromePage.locator('input[name="password"]').fill(people[0].password);
+    await chromePage.getByRole('button', { name: 'Sign in' }).click();
+    await chromePage.getByRole('heading', { name: `Good to see you, ${people[0].name.split(' ')[0]}` }).waitFor({ timeout: 15000 });
+    await chromePage.goto(`${origin}/messages?conversation=${apiIdentity.conversationId}`);
+    await chromePage.locator('.chat-messages').getByText(legacyMessage).waitFor({ timeout: 15000 });
+    await secondChromeDevice.locator('.message-recovery-notice button').click();
+    await secondChromeDevice.locator('.message-send-error').waitFor({ timeout: 15000 });
+  }
+  await secondChromeDevice.locator('.chat-messages').getByText(legacyMessage).waitFor({ timeout: 15000 });
+  console.log('PASS legacy messages recover through the retry action and account recovery key');
+
   const multiDeviceMessage = `Edge to both Chrome devices ${tag}`;
   await edgePage.locator('.chat-composer input[aria-label="Write a message"]').fill(multiDeviceMessage);
   await edgePage.getByRole('button', { name: 'Send message' }).click();
@@ -173,7 +278,7 @@ try {
     result: 'PASS',
     browsers: ['Google Chrome', 'Microsoft Edge'],
     users: people.map(({ username }) => username),
-    checks: ['independent account registration', 'friend discovery in Explore', 'following a discovered friend', 'notification sound generated for a realtime follow event', 'one-to-one conversation creation', 'Chrome-to-Edge realtime message', 'Edge-to-Chrome realtime reply', 'encrypted message history hides plaintext', 'encrypted image sharing and recipient decryption', 'password-encrypted key backup', 'same account login on a second device', 'second-device recovery of previous message history and images', 'realtime encrypted delivery to both devices for one account', 'four discoverable Reels with posters and viewer playback', 'eight curated feed items and four loaded photos', 'mobile feed and navigation at 390px without horizontal overflow', 'notification sound preference persists on mobile', 'desktop layout without horizontal overflow'],
+    checks: ['independent account registration', 'friend discovery in Explore', 'following a discovered friend', 'notification sound generated for a realtime follow event', 'one-to-one conversation creation', 'Chrome-to-Edge realtime message', 'Edge-to-Chrome realtime reply', 'encrypted message history hides plaintext', 'encrypted image sharing and recipient decryption', 'password-encrypted key backup', 'same account login on a second device', 'second-device recovery of previous message history and images', 'legacy v1 history migration and retry recovery after a missing envelope', 'restored old-device session can keep chatting and password sign-in unlocks recovery', 'realtime encrypted delivery to both devices for one account', 'four discoverable Reels with posters and viewer playback', 'eight curated feed items and four loaded photos', 'mobile feed and navigation at 390px without horizontal overflow', 'notification sound preference persists on mobile', 'desktop layout without horizontal overflow'],
     mobileFeed,
   }, null, 2));
 } finally {

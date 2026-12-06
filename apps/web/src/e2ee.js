@@ -100,6 +100,7 @@ async function createRecoveryEnvelope(message, identities, recipient) {
 }
 
 async function backfillRecoveryEnvelopes(userId, identities, recovery) {
+  let complete = true;
   const { conversations } = await api('/conversations');
   for (const conversation of conversations) {
     let before = '';
@@ -112,13 +113,14 @@ async function backfillRecoveryEnvelopes(userId, identities, recovery) {
         if (message.deviceEnvelopes?.recovery) continue;
         const envelope = await createRecoveryEnvelope(message, identities, recovery);
         if (envelope) pending.push({ messageId: message.id, envelope: { ...envelope, version: 2 } });
+        else complete = false;
       }
       if (pending.length) await api(`/conversations/${conversation.id}/recovery-envelopes`, { method: 'PUT', body: { envelopes: pending } });
       if (messages.length < 60) break;
       before = messages[0].createdAt;
     }
   }
-  return userId;
+  return complete;
 }
 
 async function registerIdentity(identity, userId) {
@@ -127,13 +129,13 @@ async function registerIdentity(identity, userId) {
   return { ...identity, fingerprint: keyFingerprint, userId };
 }
 
-async function createMessagingIdentities(userId, password) {
+async function createMessagingIdentities(userId, password, { forceRecoveryBackfill = false } = {}) {
   const record = normalizeIdentityRecord(await readIdentityRecord(userId));
   let identities = record.identities.map(identity => ({ ...identity, userId, deviceId: identity.deviceId || 'legacy' }));
   const { backup } = await api('/messages/key-backup');
   let createdRecovery = false;
   if (backup) {
-    if (!identities.some(identity => identity.deviceId === 'recovery')) {
+    if (password && !identities.some(identity => identity.deviceId === 'recovery')) {
       identities.push(await decryptBackup(userId, backup, password));
     }
   } else if (password && !identities.some(identity => identity.deviceId === 'recovery')) {
@@ -153,9 +155,13 @@ async function createMessagingIdentities(userId, password) {
   }
   identities = await Promise.all(identities.map(identity => registerIdentity(identity, userId)));
   let recoveryBackfillDone = record.recoveryBackfillDone;
-  if (!recoveryBackfillDone && identities.some(identity => identity.deviceId === 'legacy') && identities.some(identity => identity.deviceId === 'recovery')) {
-    await backfillRecoveryEnvelopes(userId, identities, identities.find(identity => identity.deviceId === 'recovery'));
-    recoveryBackfillDone = true;
+  if ((!recoveryBackfillDone || forceRecoveryBackfill) && identities.some(identity => identity.deviceId === 'legacy') && identities.some(identity => identity.deviceId === 'recovery')) {
+    try {
+      recoveryBackfillDone = await backfillRecoveryEnvelopes(userId, identities, identities.find(identity => identity.deviceId === 'recovery'));
+    } catch {
+      // Backfill is repairable and must not prevent otherwise usable secure chat.
+      recoveryBackfillDone = false;
+    }
   }
   await saveIdentityRecord(userId, { identities, recoveryBackfillDone });
   return identities;
@@ -167,6 +173,13 @@ export function ensureMessagingIdentity(userId, password) {
     identitySetup.set(userId, pending);
   }
   return identitySetup.get(userId);
+}
+
+export async function retryMessagingRecovery(userId) {
+  const pending = identitySetup.get(userId);
+  if (pending) await pending;
+  const identities = await createMessagingIdentities(userId, null, { forceRecoveryBackfill: true });
+  return { identities, hasLegacyKey: identities.some(identity => identity.deviceId === 'legacy') };
 }
 
 export function activeMessagingIdentity(identities) {

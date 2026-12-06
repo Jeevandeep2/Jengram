@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Activity, ArrowLeft, ArrowUpRight, Bell, Bookmark, Camera, Check, ChevronDown, ChevronLeft, Compass, Github, Heart, Home, ImagePlus, Instagram, Linkedin, LogOut, MessageCircle, MoreHorizontal, Play, Plus, Search, Send, Settings2, ShieldCheck, Smile, Sparkles, UserRound, Users, Volume2, VolumeX, X, Youtube } from 'lucide-react';
 import { api, realtimeUrl, uploadFile } from './api.js';
-import { activeMessagingIdentity, decryptMessage, encryptAttachment, encryptMessage, ensureMessagingIdentity, getConversationKeys } from './e2ee.js';
+import { activeMessagingIdentity, decryptMessage, encryptAttachment, encryptMessage, ensureMessagingIdentity, getConversationKeys, retryMessagingRecovery } from './e2ee.js';
 
 const prettyDate = value => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value));
 const initials = user => (user?.displayName || user?.username || '?').slice(0, 1).toUpperCase();
@@ -210,7 +210,7 @@ function MessagesPage({ user, credentialPassword, initialConversation }) {
   const [messages, setMessages] = useState([]); const [draft, setDraft] = useState(''); const [attachment, setAttachment] = useState(null);
   const [uploading, setUploading] = useState(false); const [peerQuery, setPeerQuery] = useState(''); const [people, setPeople] = useState([]);
   const [socketState, setSocketState] = useState('connecting'); const [cryptoReady, setCryptoReady] = useState(false); const [keyFingerprint, setKeyFingerprint] = useState(''); const [keyRecoveryReady, setKeyRecoveryReady] = useState(false);
-  const [keyDirectory, setKeyDirectory] = useState({}); const [cryptoError, setCryptoError] = useState(''); const [messageError, setMessageError] = useState(''); const [messageSending, setMessageSending] = useState(false);
+  const [keyDirectory, setKeyDirectory] = useState({}); const [cryptoError, setCryptoError] = useState(''); const [messageError, setMessageError] = useState(''); const [messageSending, setMessageSending] = useState(false); const [recoveryBusy, setRecoveryBusy] = useState(false);
   const socketRef = useRef(null); const identityRef = useRef(null); const keyDirectoryRef = useRef(null); const bottom = useRef(); const fileRef = useRef();
   const activeThread = threads.find(thread => thread.id === active);
   const loadThreads = useCallback(() => api('/conversations').then(data => setThreads(data.conversations)).catch(() => {}), []);
@@ -290,6 +290,25 @@ function MessagesPage({ user, credentialPassword, initialConversation }) {
     } catch (error) { setMessageError(`Message was not sent. Your draft is still here. ${error.message}`); }
     finally { setMessageSending(false); }
   }
+  async function retryRecovery() {
+    setRecoveryBusy(true); setMessageError('');
+    try {
+      const result = await retryMessagingRecovery(user.id);
+      identityRef.current = result.identities;
+      setKeyRecoveryReady(result.identities.some(identity => identity.deviceId === 'recovery'));
+      const { messages: history } = await api(`/conversations/${active}/messages`);
+      const decrypted = await Promise.all(history.map(message => decryptMessage(message, result.identities)));
+      setMessages(decrypted);
+      await loadThreads();
+      const unreadable = decrypted.some(message => message.decryptError || message.body === '[This message predates this device or needs messaging recovery]');
+      if (unreadable && !result.hasLegacyKey) {
+        setMessageError('This device does not have the older local key. Open this account’s Messages on the device where the older messages were readable, leave it online briefly to finish recovery, then retry here.');
+      } else if (unreadable) {
+        setMessageError('Some messages still have no recoverable key on this device. Keep this older device signed in to Messages while recovery retries, then try again.');
+      } else setMessageError('Recovery check complete. All messages available to this device are readable.');
+    } catch (error) { setMessageError(`Could not retry message recovery. ${error.message}`); }
+    finally { setRecoveryBusy(false); }
+  }
   function backToInbox() { setActive(''); setMessages([]); history.replaceState(null, '', '/messages'); loadThreads(); }
   return <div className={`messages-layout ${active ? 'chat-open' : 'inbox-open'}`}>
     <aside className="inbox">
@@ -304,7 +323,7 @@ function MessagesPage({ user, credentialPassword, initialConversation }) {
     <section className="chat-panel">{activeThread ? <>
       <header className="chat-header"><button className="chat-back icon-button" aria-label="Back to conversations" onClick={backToInbox}><ChevronLeft /></button><Link to={`/profile/${activeThread.peer.username}`} className="chat-peer"><Avatar user={activeThread.peer} /><span><b>{activeThread.peer.displayName}</b><small>@{activeThread.peer.username}</small></span></Link><small className="crypto-fingerprint" title="Compare this fingerprint with your friend out of band">Key: {Object.values(keyDirectory).find(item=>item.userId===activeThread.peer.id)?.fingerprint || 'not set up yet'}</small><span className={`connection-state ${socketState}`} aria-live="polite">{socketState === 'connected' ? '? Connected' : '? Reconnecting'}</span></header>
       <div className="chat-messages" aria-live="polite">{messages.length === 0 ? <div className="chat-start"><Avatar user={activeThread.peer} size="xl" /><h2>Say hello to {activeThread.peer.displayName.split(' ')[0]}.</h2><p>Something small is a lovely place to start.</p></div> : messages.map(message => <div className={`message-row ${message.isMine || message.senderId === user.id ? 'mine' : ''}`} key={message.id}><div className="message-bubble">{message.mediaUrl && <img src={message.mediaUrl} alt="Shared image" />}{message.body && <p>{message.body}</p>}<time>{prettyDate(message.createdAt)}</time></div></div>)}{attachment && <div className="message-row mine"><div className="message-bubble"><img src={attachment.preview} alt="Image to send" /></div></div>}<div ref={bottom} /></div>
-      {cryptoError && <p className="error-box message-send-error" role="alert">{cryptoError}</p>}{messageError && <p className="error-box message-send-error" role="alert">{messageError}</p>}
+      {cryptoError && <p className="error-box message-send-error" role="alert">{cryptoError}</p>}{messages.some(message => message.decryptError || message.body === '[This message predates this device or needs messaging recovery]') && <div className="message-recovery-notice" role="status"><span>Some older messages could not be opened. Recovery works when the device that still has the original message key signs in and opens Messages.</span><Button variant="soft" disabled={recoveryBusy} onClick={retryRecovery}>{recoveryBusy ? 'Retrying…' : 'Retry recovery'}</Button></div>}{messageError && <p className="error-box message-send-error" role="alert">{messageError}</p>}
       <form className="chat-composer" onSubmit={send}><input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/avif" hidden onChange={pickMessageImage} /><button type="button" aria-label="Share an image" className="icon-button" disabled={uploading} onClick={() => fileRef.current?.click()}><ImagePlus size={19} /></button><input value={draft} onChange={event => { setDraft(event.target.value); setMessageError(''); }} placeholder={uploading ? 'Uploading image...' : 'Write a message'} maxLength="4000" aria-label="Write a message" /><button className="send-message" disabled={(!draft.trim() && !attachment) || uploading || messageSending || !cryptoReady} title={!cryptoReady ? (cryptoError || 'Preparing secure chat') : messageSending ? 'Sending message' : 'Send message'} aria-label="Send message"><Send size={18} /></button></form>
     </> : <div className="no-chat"><span className="chat-stamp"><MessageCircle size={29} /></span><h2>Little notes, just for you two.</h2><p>Choose someone from your inbox or start a new conversation.</p><Button variant="primary" onClick={() => document.getElementById('new-chat')?.focus()}><Plus size={16} /> New message</Button><small>Real-time and private, just between you.</small></div>}</section>
   </div>;
