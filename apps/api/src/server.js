@@ -13,17 +13,20 @@ import { rateLimitKey } from './rate-limit.js';
 import { assertOwnedMedia, assertUploadedMedia, presignUpload, privateMediaUrl, mediaUrl, readLocalMedia, saveLocalUpload, ensureCuratedMedia, useS3 } from './storage.js';
 
 const { Pool } = pg;
-const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 15, idleTimeoutMillis: 30000 });
-const app = Fastify({ logger: true, bodyLimit: 1024 * 1024, trustProxy: process.env.TRUST_PROXY === 'true' });
+const onVercel = Boolean(process.env.VERCEL);
+const realtimeSockets = !onVercel;
+const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: onVercel ? 3 : 15, idleTimeoutMillis: onVercel ? 10000 : 30000 });
+const app = Fastify({ logger: true, bodyLimit: 1024 * 1024, trustProxy: process.env.TRUST_PROXY === 'true' || onVercel });
 const socketsByUser = new Map();
 const adminEmails = new Set((process.env.ADMIN_EMAILS || '').split(',').map(email => email.trim().toLowerCase()).filter(Boolean));
 const webOrigins = new Set((process.env.WEB_ORIGIN || 'http://localhost:5173').split(',').map(origin => origin.trim()).filter(Boolean));
+for (const host of [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]) if (host) webOrigins.add(`https://${host}`);
 
 await app.register(cookie);
 await app.register(cors, { origin: (origin, callback) => callback(null, !origin || webOrigins.has(origin)), credentials: true });
 await app.register(rateLimit, { max: Number(process.env.API_RATE_LIMIT_MAX || 240), timeWindow: '1 minute', keyGenerator: rateLimitKey, hook: 'preHandler' });
 app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
-await app.register(websocket, { options: { maxPayload: 65536 } });
+if (realtimeSockets) await app.register(websocket, { options: { maxPayload: 65536 } });
 app.decorate('db', pool);
 app.setErrorHandler((error, request, reply) => {
   request.log.error(error);
@@ -589,7 +592,7 @@ app.get('/api/messages/media', auth, async (request, reply) => {
 function sendToUser(userId, data) {
   for (const socket of socketsByUser.get(userId) || []) if (socket.readyState === 1) socket.send(JSON.stringify(data));
 }
-app.get('/api/realtime', { websocket: true }, async (socket, request) => {
+if (realtimeSockets) app.get('/api/realtime', { websocket: true }, async (socket, request) => {
   const token = request.cookies?.[cookieName];
   if (!token || (request.headers.origin && !webOrigins.has(request.headers.origin))) return socket.close(1008, 'Unauthorized');
   const { rows } = await pool.query('SELECT user_id AS "userId" FROM sessions WHERE token_hash=$1 AND expires_at>now()', [hashToken(token)]);
@@ -644,14 +647,16 @@ async function seedCuratedFeed() {
   ];
   for (const [file, type, caption, mime, poster] of samples) {
     const mediaKey = `demo/jengram_moments/${file}`;
-    const bytes = await readFile(join(here, '../demo-media', file));
+    const bytes = await readFile(new URL(`../demo-media/${file}`, import.meta.url));
     await ensureCuratedMedia(mediaKey, mime, bytes);
     const posterKey = poster ? `demo/jengram_moments/${poster}` : null;
-    if (poster) await ensureCuratedMedia(posterKey, 'image/jpeg', await readFile(join(here, '../demo-media', poster)));
+    if (poster) await ensureCuratedMedia(posterKey, 'image/jpeg', await readFile(new URL(`../demo-media/${poster}`, import.meta.url)));
     await pool.query('INSERT INTO posts(user_id,media_key,media_type,caption,poster_key) SELECT $1,$2,$3,$4,$5 WHERE NOT EXISTS (SELECT 1 FROM posts WHERE user_id=$1 AND media_key=$2)', [account.id, mediaKey, type, caption, posterKey]);
   }
 }
-await pool.query(await readFile(join(here, '../sql/schema.sql'), 'utf8'));
+await pool.query(await readFile(new URL('../sql/schema.sql', import.meta.url), 'utf8'));
 if (adminEmails.size) await pool.query('UPDATE users SET is_admin=TRUE WHERE lower(email)=ANY($1::text[])', [[...adminEmails]]);
 await seedCuratedFeed();
-await app.listen({ port: Number(process.env.PORT || 4000), host: '0.0.0.0' });
+if (!onVercel) await app.listen({ port: Number(process.env.PORT || 4000), host: '0.0.0.0' });
+
+export default app;
