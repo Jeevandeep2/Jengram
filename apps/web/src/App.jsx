@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Activity, ArrowLeft, ArrowUpRight, Bell, Bookmark, Camera, Check, ChevronDown, ChevronLeft, Compass, Github, Heart, Home, ImagePlus, Instagram, Linkedin, LogOut, MessageCircle, MoreHorizontal, Play, Plus, Search, Send, Settings2, ShieldCheck, Smile, Sparkles, UserRound, Users, Volume2, VolumeX, X, Youtube } from 'lucide-react';
-import { api, realtimeUrl, uploadFile } from './api.js';
+import { api, pollConversation, pollNotifications, realtimeMode, realtimeUrl, uploadFile } from './api.js';
 import { activeMessagingIdentity, decryptMessage, encryptAttachment, encryptMessage, ensureMessagingIdentity, getConversationKeys, retryMessagingRecovery } from './e2ee.js';
 
 const prettyDate = value => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value));
@@ -223,6 +223,7 @@ function MessagesPage({ user, credentialPassword, initialConversation }) {
   }, [peerQuery]);
   useEffect(() => {
     if (active) return;
+    if (realtimeMode === 'poll') { const timer = setInterval(loadThreads, 8000); return () => clearInterval(timer); }
     const socket = new WebSocket(realtimeUrl());
     socket.onmessage = event => { try { const data = JSON.parse(event.data); if (data.type === 'message.new') loadThreads(); } catch {} };
     return () => socket.close();
@@ -242,7 +243,7 @@ function MessagesPage({ user, credentialPassword, initialConversation }) {
         if (live) { await loadThreads(); window.dispatchEvent(new CustomEvent('jengram:messages-read')); }
       } catch (error) { if (live) setCryptoError(`Secure messaging setup failed: ${error.message}`); }
     })();
-    const socket = new WebSocket(realtimeUrl()); socketRef.current = socket;
+    const socket = realtimeMode === 'poll' ? pollConversation(active) : new WebSocket(realtimeUrl()); socketRef.current = socket;
     socket.onopen = () => setSocketState('connected'); socket.onclose = () => setSocketState('offline'); socket.onerror = () => setSocketState('offline');
     socket.onmessage = async event => {
       try {
@@ -384,10 +385,10 @@ function App() {
   const [user,setUser]=useState(undefined);const [credentialPassword,setCredentialPassword]=useState(null);const [unread,setUnread]=useState(0);const [unreadMessages,setUnreadMessages]=useState(0);const [compose,setCompose]=useState('');const [soundEnabled,setSoundEnabled]=useState(()=>localStorage.getItem('jengram:notification-sound')!=='off');const audioContext=useRef(null);const navigate=useNavigate();const location=useLocation();const params=new URLSearchParams(location.search);
   useEffect(()=>{api('/auth/me').then(d=>setUser(d.user)).catch(()=>setUser(null))},[]);
   useEffect(()=>{if(!user?.id)return;ensureMessagingIdentity(user.id,credentialPassword).catch(error=>console.warn('Secure messaging key setup is unavailable on this device:',error.message)).finally(()=>setCredentialPassword(null))},[user?.id]);
-  useEffect(()=>{if(!user?.id){setUnreadMessages(0);return}let socket;let retry;let stopped=false;const refresh=()=>api('/conversations/unread-count').then(data=>setUnreadMessages(data.count)).catch(()=>{});const connect=()=>{if(stopped)return;socket=new WebSocket(realtimeUrl());socket.onmessage=event=>{try{if(JSON.parse(event.data).type==='message.new')refresh()}catch{}};socket.onclose=()=>{if(!stopped)retry=window.setTimeout(connect,2500)}};refresh();connect();const interval=window.setInterval(refresh,20000);const onRead=()=>refresh();window.addEventListener('jengram:messages-read',onRead);return()=>{stopped=true;clearTimeout(retry);clearInterval(interval);window.removeEventListener('jengram:messages-read',onRead);socket?.close()}},[user?.id]);
+  useEffect(()=>{if(!user?.id){setUnreadMessages(0);return}let socket;let retry;let stopped=false;const refresh=()=>api('/conversations/unread-count').then(data=>setUnreadMessages(data.count)).catch(()=>{});const connect=()=>{if(stopped||realtimeMode==='poll')return;socket=new WebSocket(realtimeUrl());socket.onmessage=event=>{try{if(JSON.parse(event.data).type==='message.new')refresh()}catch{}};socket.onclose=()=>{if(!stopped)retry=window.setTimeout(connect,2500)}};refresh();connect();const interval=window.setInterval(refresh,realtimeMode==='poll'?10000:20000);const onRead=()=>refresh();window.addEventListener('jengram:messages-read',onRead);return()=>{stopped=true;clearTimeout(retry);clearInterval(interval);window.removeEventListener('jengram:messages-read',onRead);socket?.close()}},[user?.id]);
   useEffect(()=>{localStorage.setItem('jengram:notification-sound',soundEnabled?'on':'off')},[soundEnabled]);
   useEffect(()=>{if(!user)return;api('/notifications').then(d=>setUnread(d.unreadCount)).catch(()=>{})},[user,location.pathname]);
-  useEffect(()=>{if(!user)return;let socket;let retry;let stopped=false;const connect=()=>{if(stopped)return;socket=new WebSocket(realtimeUrl());socket.onmessage=event=>{let data;try{data=JSON.parse(event.data)}catch{return}if(data.type!=='notification.new')return;setUnread(value=>value+1);if(soundEnabled){try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;const context=audioContext.current||(audioContext.current=new Audio());const play=()=>{const now=context.currentTime;[880,1174].forEach((frequency,index)=>{const oscillator=context.createOscillator();const gain=context.createGain();const at=now+index*.11;oscillator.type='sine';oscillator.frequency.value=frequency;gain.gain.setValueAtTime(.0001,at);gain.gain.exponentialRampToValueAtTime(.11,at+.025);gain.gain.exponentialRampToValueAtTime(.0001,at+.18);oscillator.connect(gain);gain.connect(context.destination);oscillator.start(at);oscillator.stop(at+.19)})};if(context.state==='suspended')context.resume().then(play).catch(()=>{});else play()}catch{}}};socket.onclose=()=>{if(!stopped)retry=window.setTimeout(connect,2500)}};connect();return()=>{stopped=true;clearTimeout(retry);socket?.close()}},[user,soundEnabled]);
+  useEffect(()=>{if(!user)return;let socket;let retry;let stopped=false;const connect=()=>{if(stopped)return;socket=realtimeMode==='poll'?pollNotifications():new WebSocket(realtimeUrl());socket.onmessage=event=>{let data;try{data=JSON.parse(event.data)}catch{return}if(data.type!=='notification.new')return;setUnread(value=>value+1);if(soundEnabled){try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;const context=audioContext.current||(audioContext.current=new Audio());const play=()=>{const now=context.currentTime;[880,1174].forEach((frequency,index)=>{const oscillator=context.createOscillator();const gain=context.createGain();const at=now+index*.11;oscillator.type='sine';oscillator.frequency.value=frequency;gain.gain.setValueAtTime(.0001,at);gain.gain.exponentialRampToValueAtTime(.11,at+.025);gain.gain.exponentialRampToValueAtTime(.0001,at+.18);oscillator.connect(gain);gain.connect(context.destination);oscillator.start(at);oscillator.stop(at+.19)})};if(context.state==='suspended')context.resume().then(play).catch(()=>{});else play()}catch{}}};socket.onclose=()=>{if(!stopped)retry=window.setTimeout(connect,2500)}};connect();return()=>{stopped=true;clearTimeout(retry);socket?.close()}},[user,soundEnabled]);
   async function handleSignedIn(signedInUser,password){
     setCredentialPassword(password);
     try { await ensureMessagingIdentity(signedInUser.id,password); }
