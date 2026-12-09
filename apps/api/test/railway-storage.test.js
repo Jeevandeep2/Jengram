@@ -25,13 +25,13 @@ after(() => {
   }
 });
 
-test('private Railway bucket uses virtual-hosted presigned upload and proxied public media URLs', async () => {
+test('private Railway bucket uploads through the API and serves proxied public media URLs', async () => {
   const userId = randomUUID();
   const upload = await storage.presignUpload(userId, { contentType: 'image/png', purpose: 'post', size: 256 });
-  assert.equal(upload.mode, 's3');
-  assert.match(new URL(upload.uploadUrl).hostname, /^jengram-media-a1b2c3\.t3\.storageapi\.dev$/);
+  assert.equal(upload.mode, 'proxy');
+  assert.match(upload.uploadUrl, /^\/api\/uploads\/local\?key=/);
   assert.equal(upload.mediaUrl, `/media/${upload.key.split('/').map(encodeURIComponent).join('/')}`);
-  assert.deepEqual(upload.requiredHeaders, { 'Content-Type': 'image/png' });
+  assert.deepEqual(upload.requiredHeaders, { 'Content-Type': 'application/octet-stream' });
 });
 
 test('a single Railway bucket also signs encrypted message media privately', async () => {

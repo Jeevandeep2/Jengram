@@ -142,7 +142,6 @@ app.post('/api/uploads/presign', stateful, async (request, reply) => {
   return presignUpload(request.user.id, { contentType, purpose, size });
 });
 app.put('/api/uploads/local', { ...stateful, bodyLimit: 50_000_000 }, async (request, reply) => {
-  if (useS3) return reply.code(404).send({ error: 'Local media uploads are disabled.' });
   const key = String(request.query.key || '');
   const contentType = String(request.query.contentType || '');
   assertOwnedMedia(request.user.id, key);
