@@ -79,3 +79,7 @@ docker compose up --build -d  # Deployable one-origin stack
 ## Project continuity
 
 See [PROJECT-CONTEXT.md](PROJECT-CONTEXT.md) for the architecture, implementation history, analysis evidence, known gaps, and next steps. The project demo and REA evidence report is in `DEMO-REPORT.md`.
+
+## Project Diagram Flowchart 
+
+[![Architecture diagram of jeevandeep2/jengram](https://gitdiagram.com/jeevandeep2/jengram/diagram.png)](https://gitdiagram.com/jeevandeep2/jengram?utm_source=readme&utm_medium=picture)
