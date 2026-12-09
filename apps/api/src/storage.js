@@ -44,11 +44,8 @@ export async function presignUpload(userId, { contentType, purpose, size }) {
   if (!Number.isSafeInteger(size) || size < 1 || size > maxBytes) throw Object.assign(new Error(`Choose a file under ${Math.round(maxBytes / 1_000_000)} MB.`), { statusCode: 400 });
   const extension = contentType === 'application/octet-stream' ? 'bin' : contentType.split('/')[1].replace('jpeg', 'jpg');
   const key = `users/${userId}/${purpose}/${randomUUID()}.${extension}`;
-  if (!useS3) return { key, uploadUrl: `/api/uploads/local?key=${encodeURIComponent(key)}&contentType=${encodeURIComponent(contentType)}`, mediaUrl: mediaUrl(key), mode: 'local', requiredHeaders: { 'Content-Type': 'application/octet-stream' } };
-  const client = purpose === 'message' ? privateS3 : s3;
-  const bucket = purpose === 'message' ? (env.S3_PRIVATE_BUCKET || env.S3_BUCKET || 'jengram-private') : (env.S3_BUCKET || 'jengram-media');
-  const uploadUrl = await getSignedUrl(client, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType, ContentLength: size }), { expiresIn: 300 });
-  return { key, uploadUrl, mediaUrl: mediaUrl(key), mode: 's3', requiredHeaders: { 'Content-Type': contentType } };
+  // Browsers can't PUT straight to the bucket (no CORS on Railway buckets), so uploads go through the API.
+  return { key, uploadUrl: `/api/uploads/local?key=${encodeURIComponent(key)}&contentType=${encodeURIComponent(contentType)}`, mediaUrl: mediaUrl(key), mode: useS3 ? 'proxy' : 'local', requiredHeaders: { 'Content-Type': 'application/octet-stream' } };
 }
 
 export function assertOwnedMedia(userId, key) {
@@ -114,6 +111,12 @@ export async function saveLocalUpload(key, contentType, body) {
   const allowed = new Set(['image/jpeg','image/png','image/webp','image/avif','video/mp4','video/webm','application/octet-stream']);
   if (!allowed.has(contentType)) throw Object.assign(new Error('Unsupported media type.'), { statusCode: 415 });
   if (extensionTypes[extname(key).toLowerCase()] !== contentType) throw Object.assign(new Error('The file type does not match its upload.'), { statusCode: 415 });
+  if (useS3) {
+    const isPrivate = key.split('/')[2] === 'message';
+    const bucket = isPrivate ? (env.S3_PRIVATE_BUCKET || env.S3_BUCKET || 'jengram-private') : (env.S3_BUCKET || 'jengram-media');
+    await (isPrivate ? privateS3 : s3).send(new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType, Body: body, ContentLength: body.length }));
+    return;
+  }
   const destination = localFile(key);
   await mkdir(dirname(destination), { recursive: true });
   await new Promise((resolvePromise, reject) => {
