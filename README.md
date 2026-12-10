@@ -83,3 +83,5 @@ See [PROJECT-CONTEXT.md](PROJECT-CONTEXT.md) for the architecture, implementatio
 ## Project Diagram Flowchart 
 
 [![Architecture diagram of jeevandeep2/jengram](https://gitdiagram.com/jeevandeep2/jengram/diagram.png)](https://gitdiagram.com/jeevandeep2/jengram?utm_source=readme&utm_medium=picture)
+
+[![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/jeevandeep2/jengram?utm_source=readme&utm_medium=badge)
